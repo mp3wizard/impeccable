@@ -245,7 +245,7 @@ Thanks to [Namespace](https://namespace.so) for sponsoring Impeccable's CI with 
 
 ## Security
 
-Last audit: 2026-11-16. Tools: gitleaks, osv-scanner, semgrep (3 rulesets) (3). Findings: no CVEs, no verified secrets, 5 gitleaks hits (test fixtures, extension public key), Low semgrep postMessage wildcard in live-browser.js. Fixes: none needed. Remaining: agent review, trivy, bandit, trufflehog, mcp-scan, skillspector not run. See SECURITY_REPORT.md.
+Last audit: 2026-11-19. Tools: 13 (gitleaks, bandit, semgrep x3, trivy, trufflehog, osv-scanner, mcps-audit, skill-audit, config-audit, mcp-exfil-scan, skillspector no-LLM, agent review). Findings: no CVEs, no verified secrets, 5 Low (RNG fallback, loopback CORS, test fixtures, Bandit B603), rest informational. Fixes: none needed. Remaining: SEC-003/006 in upstream Rust; mcp-scan, CodeQL, deep-audit not run. See SECURITY_REPORT.md.
 
 ## License
 
