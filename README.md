@@ -247,7 +247,7 @@ Thanks to [Namespace](https://namespace.so) for sponsoring Impeccable's CI with 
 
 ## Security
 
-Last audit: 2026-11-19. Tools: 13 (gitleaks, bandit, semgrep x3, trivy, trufflehog, osv-scanner, mcps-audit, skill-audit, config-audit, mcp-exfil-scan, skillspector no-LLM, agent review). Findings: no CVEs, no verified secrets, 5 Low (RNG fallback, loopback CORS, test fixtures, Bandit B603), rest informational. Fixes: none needed. Remaining: SEC-003/006 in upstream Rust; mcp-scan, CodeQL, deep-audit not run. See SECURITY_REPORT.md.
+Last audit: 2026-11-29. Tools: 11 scanners plus a manual review, run inline (gitleaks, bandit, semgrep x4 configs, trivy, trufflehog, osv-scanner, mcps-audit, skill-audit, config-audit, mcp-exfil-scan, skillspector no-LLM; manual diff review). Findings: no new dependency advisories, no verified secrets, 4 open Low (RNG fallback, loopback CORS, test fixtures, Bandit B603), rest informational. Fixes: `url` 2.5.8 to 2.5.9 in `Cargo.lock` (RUSTSEC-2026-0592) kept over the 4.12.0 merge; upstream-published engine binaries are unaffected by this. Remaining: SEC-003/006 in upstream Rust; mcp-scan, CodeQL, deep-audit not run. See SECURITY_REPORT.md.
 
 ## License
 
