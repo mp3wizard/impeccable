@@ -247,7 +247,7 @@ Thanks to [Namespace](https://namespace.so) for sponsoring Impeccable's CI with 
 
 ## Security
 
-Last audit: 2026-11-29. Tools: 11 scanners plus a manual review, run inline (gitleaks, bandit, semgrep x4 configs, trivy, trufflehog, osv-scanner, mcps-audit, skill-audit, config-audit, mcp-exfil-scan, skillspector no-LLM; manual diff review). Findings: no new dependency advisories, no verified secrets, 4 open Low (RNG fallback, loopback CORS, test fixtures, Bandit B603), rest informational. Fixes: `url` 2.5.8 to 2.5.9 in `Cargo.lock` (RUSTSEC-2026-0592) kept over the 4.12.0 merge; upstream-published engine binaries are unaffected by this. Remaining: SEC-003/006 in upstream Rust; mcp-scan, CodeQL, deep-audit not run. See SECURITY_REPORT.md.
+Last audit: 2026-12-01 (incomplete). Tools: 6 scanners run inline (gitleaks, bandit, semgrep x4 configs, trivy, trufflehog, osv-scanner), Dependabot alerts and a partial manual diff review. Findings: 1 Critical dev-dependency advisory (`cross-spawn`, GHSA-ghv9-86vm-4v8m) and 10 fork security overrides missing from `package.json`, both fixed; no verified secrets; 10 Dependabot alerts in `tests/` manifests (1 High) and 4 Low code items open; the pinned engine 0.1.33 does not yet include two upstream security fixes (`live-poll` port handling, `font-fetch` file names) or the `url` 2.5.9 pin. Fixes: `cross-spawn` 7.1.2, overrides restored; `url` 2.5.9 pin kept. Not run: mcps-audit, skill-audit, config-audit, mcp-exfil-scan, skillspector (blocked in the unattended run), mcp-scan, CodeQL, deep-audit. See SECURITY_REPORT.md.
 
 ## License
 

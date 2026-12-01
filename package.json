@@ -83,6 +83,19 @@
     "check:engine-release": "node scripts/check-engine-release.mjs",
     "build:component-review": "bun scripts/build-component-review.mjs"
   },
+  "overrides": {
+    "@hono/node-server": "^2.1.6",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "body-parser": "^2.4.0",
+    "brace-expansion": "^5.0.12",
+    "cross-spawn": "^7.1.0",
+    "fast-uri": "^4.2.3",
+    "hono": "^4.13.17",
+    "ip-address": "^10.7.6",
+    "minimatch": "^11.0.5",
+    "proxy-addr": "^2.0.8",
+    "qs": "^6.17.1"
+  },
   "optionalDependencies": {
     "@impeccable/cli-darwin-arm64": "0.1.33",
     "@impeccable/cli-darwin-x64": "0.1.33",
