@@ -92,7 +92,7 @@
     "fast-uri": "^4.2.3",
     "hono": "^4.13.17",
     "ip-address": "^10.7.6",
-    "minimatch": "^11.0.5",
+    "minimatch": "^11.0.8",
     "proxy-addr": "^2.0.8",
     "qs": "^6.17.1"
   },

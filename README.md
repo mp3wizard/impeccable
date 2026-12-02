@@ -247,7 +247,7 @@ Thanks to [Namespace](https://namespace.so) for sponsoring Impeccable's CI with 
 
 ## Security
 
-Last audit: 2026-12-01 (incomplete). Tools: 6 scanners run inline (gitleaks, bandit, semgrep x4 configs, trivy, trufflehog, osv-scanner), Dependabot alerts and a partial manual diff review. Findings: 1 Critical dev-dependency advisory (`cross-spawn`, GHSA-ghv9-86vm-4v8m) and 10 fork security overrides missing from `package.json`, both fixed; no verified secrets; 10 Dependabot alerts in `tests/` manifests (1 High) and 4 Low code items open; the pinned engine 0.1.33 does not yet include two upstream security fixes (`live-poll` port handling, `font-fetch` file names) or the `url` 2.5.9 pin. Fixes: `cross-spawn` 7.1.2, overrides restored; `url` 2.5.9 pin kept. Not run: mcps-audit, skill-audit, config-audit, mcp-exfil-scan, skillspector (blocked in the unattended run), mcp-scan, CodeQL, deep-audit. See SECURITY_REPORT.md.
+Last audit: 2026-12-02. Tools: 5 scanners run (gitleaks, osv-scanner, trivy, semgrep x3 configs, bandit). Findings: 3 minimatch advisories (GHSA-c859-jr93-m5j4, GHSA-cf2h-pxjq-68xw, GHSA-hqmv-qgp3-jx75); 7 gitleaks hits were false positives (public extension key, test fixtures); 3 semgrep postMessage warnings and 4 bandit LOW items open. Fixes: minimatch override bumped to ^11.0.8; osv-scanner clean afterwards. Not run: mcp-scan, skillspector, Jev, deep-audit, CodeQL (unattended). See SECURITY_REPORT.md.
 
 ## License
 
