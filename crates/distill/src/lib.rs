@@ -1917,6 +1917,7 @@ h2 { font-size: 32px; }
 <h1 class="label">Deploy fast</h1>
 <button class="btn" data-label="Ask AI">Ask AI</button>
 <h2>Vibe <span class="bg-gradient-to-r from-indigo-500 to-pink-500 bg-clip-text text-transparent">Coded.</span></h2>
+<h2>Ship <span class="bg-gradient-to-r from-slate-100 to-slate-200 bg-clip-text text-transparent">Clean.</span></h2>
 </body></html>"#;
         let (out, outcome) = process_source(html, "grad-clean.html", "html", Some(&all_allowed_rules()));
         assert!(outcome.changed, "expected gradient-text rewrites");
@@ -1925,7 +1926,8 @@ h2 { font-size: 32px; }
         assert!(!out.contains("background-position:"), "dead background-position must be removed: {out}");
         assert!(!out.contains("@keyframes sweep"), "orphan sweep keyframes must be removed: {out}");
         assert!(!out.contains(".btn::after"), "decorative shimmer ::after overlay must be removed: {out}");
-        assert!(out.contains("<h2>Vibe Coded.</h2>"), "bare <span> must be unwrapped cleanly: {out}");
+        assert!(out.contains("<h2>Vibe <span class=\"text-indigo-500\">Coded.</span></h2>"), "accent span with readable stop must repaint to solid color: {out}");
+        assert!(out.contains("<h2>Ship Clean.</h2>"), "bare <span> with unreadable stops must unwrap cleanly: {out}");
     }
 
     #[test]
@@ -2322,9 +2324,11 @@ body { background: #0b0d13; color: #fff; }
         let _ = std::fs::create_dir_all(&dir);
         let html_file = dir.join("index.html");
         let css_file = dir.join("styles.css");
-        let css = r#".grid-overlay { background-image: linear-gradient(rgba(255,255,255,0.06) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.06) 1px, transparent 1px); background-size: 64px 64px; }
+        let css = r#"body { background: #09090b; color: #fafafa; }
+.grid-overlay { background-image: linear-gradient(rgba(255,255,255,0.06) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.06) 1px, transparent 1px); background-size: 64px 64px; }
 .text-gradient-glow { background: linear-gradient(135deg, #fbbf24, #f97316); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
 .text-gradient-warm { background: linear-gradient(90deg, #f59e0b, #ef4444); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.halo-only { box-shadow: 0 0 28px rgba(59,130,246,0.65); }
 "#;
         let html = concat!(
             "<!doctype html><html><head><title>Product</title><link rel=\"stylesheet\" href=\"./styles.css\"></head>",
@@ -2333,7 +2337,7 @@ body { background: #0b0d13; color: #fff; }
             "<div class=\"absolute inset-0 grid-overlay\" style=\"opacity: 1;\"></div>",
             "<div class=\"absolute inset-0 grid-overlay\" style=\"transform: translateY(-3%);\"></div>",
             "<h1><span class=\"mr-[0.3em]\">not</span> <span class=\"text-gradient-glow italic inline-block\">ordinary</span></h1>",
-            "<div class=\"card\"><span class=\"text-2xl\">🗺️</span><h3>The Gap-Filler</h3><span class=\"badge\">Only when the day is light</span></div>",
+            "<div class=\"card halo-only\"><span class=\"text-2xl\">🗺️</span><h3>The Gap-Filler</h3><span class=\"badge\">Only when the day is light</span></div>",
             "<div class=\"card\"><span class=\"text-2xl\">🧭</span><p><span class=\"text-gradient-warm italic inline-block\">Route magic</span></p></div>",
             "<a href=\"mailto:hi@example.com\" class=\"h-7 w-7 rounded-full bg-primary flex items-center justify-center\"><svg><path d=\"M0 0\"/></svg></a>",
             "</section></main></body></html>"
@@ -2354,7 +2358,11 @@ body { background: #0b0d13; color: #fff; }
         let new_css = std::fs::read_to_string(&css_file).unwrap();
 
         assert!(!new_css.contains(".grid-overlay"), "grid-overlay rule should be removed: {new_css}");
+        assert!(!new_css.contains(".halo-only"), "emptied halo-only rule should be removed: {new_css}");
+        assert!(new_css.contains(".text-gradient-glow") && new_css.contains("color: #fbbf24"), "text-gradient-glow should repaint to solid stop #fbbf24: {new_css}");
+        assert!(new_css.contains(".text-gradient-warm") && new_css.contains("color: #f59e0b"), "text-gradient-warm should repaint to solid stop #f59e0b: {new_css}");
         assert!(!new_html.contains("grid-overlay"), "all empty grid-overlay divs should be removed: {new_html}");
+        assert!(!new_html.contains("halo-only"), "dead halo-only class stripped cleanly without offset corruption: {new_html}");
         assert!(!new_html.contains("style=\"opacity: 1;\""), "empty opacity overlay div should be removed: {new_html}");
         assert!(!new_html.contains("style=\"transform: translateY(-3%);\""), "empty transform overlay div should be removed: {new_html}");
         assert!(new_html.contains("<h3>The Gap-Filler</h3>"), "h3 content must be 100% preserved: {new_html}");
@@ -2363,8 +2371,8 @@ body { background: #0b0d13; color: #fff; }
         assert!(new_html.contains("<span class=\"text-2xl\">🗺️</span>"), "emoji span class must be intact: {new_html}");
         assert!(new_html.contains("<span class=\"text-2xl\">🧭</span>"), "second emoji span class must be intact: {new_html}");
         assert!(new_html.contains("class=\"h-7 w-7 rounded-full bg-primary flex items-center justify-center\""), "mailto button classes must be intact: {new_html}");
-        assert!(new_html.contains("<span class=\"italic inline-block\">ordinary</span>"), "dead text-gradient-glow stripped cleanly: {new_html}");
-        assert!(new_html.contains("<span class=\"italic inline-block\">Route magic</span>"), "dead text-gradient-warm stripped cleanly: {new_html}");
+        assert!(new_html.contains("<span class=\"text-gradient-glow italic inline-block\">ordinary</span>"), "repainted text-gradient-glow class stays intact: {new_html}");
+        assert!(new_html.contains("<span class=\"text-gradient-warm italic inline-block\">Route magic</span>"), "repainted text-gradient-warm class stays intact: {new_html}");
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -2489,13 +2497,15 @@ body { background: #0b0d13; color: #fff; }
 @keyframes AskAiButton_label-gradient-in__n3UzD { 0% { opacity: 0; } 100% { opacity: 1; } }
 </style></head><body>
 <h1>Build with <span style="background: linear-gradient(90deg, #3b82f6, #8b5cf6); -webkit-background-clip: text; background-clip: text; color: transparent">API</span></h1>
+<h1>Ship <span style="background: linear-gradient(90deg, #f1f5f9, #cbd5e1); -webkit-background-clip: text; background-clip: text; color: transparent">Fast</span></h1>
 <p class="animate-shiny font-semibold" style="background: linear-gradient(90deg, #fff, #94a3b8); -webkit-background-clip: text; background-clip: text; color: transparent">Fast shipping</p>
 <h2 class="bg-gradient-to-r from-indigo-400 via-pink-500 to-amber-400 bg-clip-text text-transparent bg-[length:200%_auto] animate-gradient font-bold">Ship faster</h2>
 <button class="AskAiButton_play__eJkPS"><span class="AskAiButton_label__4YyvX" data-label="Ask AI">Ask AI</span></button>
 </body></html>"##;
         let (clean_out, clean_outcome) = process_source(clean_html, "grad-r6.html", "html", Some(&all_allowed_rules()));
         assert!(clean_outcome.changed, "expected Round 6 gradient-text cleanups: {:?}", clean_outcome.skipped);
-        assert!(clean_out.contains("<h1>Build with API</h1>"), "bare inline span should unwrap cleanly: {clean_out}");
+        assert!(clean_out.contains("<h1>Build with <span style=\"color: #8b5cf6\">API</span></h1>"), "accent span with readable stop repaints to solid color: {clean_out}");
+        assert!(clean_out.contains("<h1>Ship Fast</h1>"), "bare inline span with unreadable stops unwraps cleanly to inherited ink: {clean_out}");
         assert!(!clean_out.contains("animate-shiny"), "dead animate-shiny class must be removed: {clean_out}");
         assert!(clean_out.contains("class=\"font-semibold\""), "non-animation class kept: {clean_out}");
         assert!(!clean_out.contains("animate-gradient"), "dead animate-gradient class must be removed: {clean_out}");
@@ -2583,12 +2593,14 @@ body { background: #0a0a16; color: #fff; }
 @keyframes bg-sweep { 0% { background-position: 0% 50%; } 100% { background-position: 200% 50%; } }
 </style></head><body>
 <h2><span class="italic animate-shiny" style="background-image: linear-gradient(to right, rgb(167, 139, 250) 0%, rgb(139, 92, 246) 50%, rgb(167, 139, 250) 100%); background-size: 200% auto; background-clip: text; -webkit-text-fill-color: transparent; filter: url(&quot;#c3-noise&quot;);">We tell you.</span></h2>
+<h2><span class="italic" style="background-image: linear-gradient(to right, #f8fafc 0%, #e2e8f0 100%); background-clip: text; -webkit-text-fill-color: transparent; filter: url(&quot;#c3-noise&quot;);">Clean trim.</span></h2>
 <h3 class="font-bold bg-gradient-to-r from-indigo-400 to-pink-500 bg-clip-text text-transparent animate-sweep">Sweep text</h3>
 </body></html>"##;
         let (out_r, res_r) = process_source(outreign_html, "outreign.html", "html", Some(&all_allowed_rules()));
         assert!(res_r.changed, "expected outreign cleanups: {:?}", res_r.skipped);
         assert!(!out_r.contains("animate-shiny"), "dead animate-shiny must be stripped: {out_r}");
         assert!(out_r.contains("<h3 class=\"font-bold text-pink-500\">Sweep text</h3>"), "dead bg-position animate-sweep must be stripped from h3 and replaced with contrast-checked color: {out_r}");
+        assert!(out_r.contains("style=\"color: #8b5cf6; filter: url(&quot;#c3-noise&quot;);\""), "accent span repaints to #8b5cf6 and preserves &quot;: {out_r}");
         assert!(out_r.contains("style=\"filter: url(&quot;#c3-noise&quot;);\""), "leftover inline style must have no leading space and preserve &quot;: {out_r}");
         assert!(!out_r.contains("style=\" filter:"), "must not leave leading space in style attr: {out_r}");
     }
@@ -3279,6 +3291,1844 @@ body { background: #050816; color: #ffffff; }
             e_out.contains("box-shadow: inset 0 0 40px rgba(10, 129, 171, 0.25);")
                 && !e_out.contains("0 0 28px rgba(0, 255, 255, 0.5)"),
             "multi-layer translucent background must preserve glass inset while stripping outer glow: {e_out}"
+        );
+    }
+
+    #[test]
+    fn round2_shared_state_pairing_repaint_variant_and_cleanup_fixes() {
+        let glow_only: HashSet<String> = ["dark-glow".to_string()].into_iter().collect();
+        let grad_only: HashSet<String> = ["gradient-text".to_string()].into_iter().collect();
+        let grid_only: HashSet<String> = ["codex-grid-background".to_string()].into_iter().collect();
+
+        // 1. R2 #8/#25 (next-level-food): hover/active repeating base gradient with ONLY
+        // `text-shadow` added must be skipped because removing glow makes hover equal base.
+        // Meanwhile `.nav-link:hover` that adds a gradient absent from `.nav-link` still fixes.
+        let hover_css = r#"body { background: #141418; color: #f8fafc; }
+.creator a {
+  background: linear-gradient(90deg, #f9572a, #ff8a05);
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.creator a:hover,
+.creator a:active {
+  background: linear-gradient(90deg, #f9572a, #ff8a05);
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  text-shadow: 0 0 18px rgba(248, 190, 42, 0.8);
+}
+.nav-link { color: #ddd6cb; }
+.nav-link:hover,
+.nav-link:active {
+  background: linear-gradient(90deg, #ff8a05, #f9b331);
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  text-shadow: 0 0 18px rgba(248, 190, 42, 0.8);
+}
+"#;
+        let hover_html = format!(
+            "<!doctype html><html><head><style>{hover_css}</style></head><body><div class=\"creator\"><a href=\"/\">Chef</a></div><a class=\"nav-link\" href=\"/meals\">Meals</a></body></html>"
+        );
+        let hover_doc = StaticDocument::parse(&hover_html);
+        let (h_edits, h_skipped) = rewrite_css::rewrite_css_file_with_docs(
+            hover_css,
+            &[&hover_doc],
+            Some(&glow_only),
+        );
+        let (h_out, _) = apply_span_edits(hover_css, h_edits.clone());
+        assert!(!h_edits.is_empty(), "expected .nav-link:hover glow stripped; skipped={h_skipped:?}");
+        assert!(
+            h_out.contains(".creator a:hover,\n.creator a:active {\n  background: linear-gradient(90deg, #f9572a, #ff8a05);\n  background-clip: text;\n  -webkit-background-clip: text;\n  -webkit-text-fill-color: transparent;\n  text-shadow: 0 0 18px rgba(248, 190, 42, 0.8);\n}"),
+            ".creator a:hover glow must be skipped when removing it makes hover identical to base: {h_out}"
+        );
+        assert!(
+            h_skipped.iter().any(|s| s.reason.contains("identical to base")),
+            "expected identical-to-base skip record: {h_skipped:?}"
+        );
+        assert!(
+            !h_out.contains(".nav-link:hover,\n.nav-link:active {\n  background: linear-gradient(90deg, #ff8a05, #f9b331);\n  background-clip: text;\n  -webkit-background-clip: text;\n  -webkit-text-fill-color: transparent;\n  text-shadow:"),
+            ".nav-link:hover with distinct gradient change should still strip glow: {h_out}"
+        );
+
+        // 2. R2 #21 (react-deckbuilder): range slider thumb full state set (base + :hover +
+        // :active + :focus-visible + Firefox ::-moz-range-thumb twin) must NOT strip only
+        // webkit :hover/:active while base and -moz- keep their glow. Also verify multi-line
+        // box-shadow stripping preserves original multi-line indentation (zero reflow).
+        let slider_html = r#"<!doctype html><html><head><style>
+body { background: #0f172a; color: #f8fafc; }
+.volume-control input[type='range']::-webkit-slider-thumb {
+  box-shadow:
+    0 0 0 2px #7f1d1d,
+    0 4px 8px rgba(0, 0, 0, 0.5),
+    0 0 16px rgba(183, 28, 28, 0.6),
+    inset 0 1px 2px rgba(255, 255, 255, 0.3);
+}
+.volume-control input[type='range']::-webkit-slider-thumb:hover {
+  transform: scale(1.15);
+  box-shadow:
+    0 0 0 2px #7f1d1d,
+    0 6px 12px rgba(0, 0, 0, 0.6),
+    0 0 20px rgba(183, 28, 28, 0.9),
+    inset 0 1px 2px rgba(255, 255, 255, 0.4);
+}
+.volume-control input[type='range']::-moz-range-thumb {
+  box-shadow:
+    0 0 0 2px #7f1d1d,
+    0 4px 8px rgba(0, 0, 0, 0.5),
+    0 0 16px rgba(183, 28, 28, 0.6),
+    inset 0 1px 2px rgba(255, 255, 255, 0.3);
+}
+.cardMulti {
+  border: 1px solid #334155;
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.1),
+    0 6px 12px rgba(0, 0, 0, 0.6),
+    0 0 24px rgba(0, 255, 255, 0.8),
+    inset 0 1px 2px rgba(255, 255, 255, 0.2);
+}
+</style></head><body>
+  <div class="volume-control"><input type="range" /></div>
+  <div class="cardMulti">Card</div>
+</body></html>"#;
+        let (s_out, s_res) = process_source(slider_html, "slider.html", "html", Some(&glow_only));
+        assert!(s_res.changed, "expected .cardMulti glow stripped");
+        assert!(
+            s_out.contains("0 0 20px rgba(183, 28, 28, 0.9)"),
+            "webkit slider-thumb :hover must be reverted when base and -moz- twin keep glow: {s_out}"
+        );
+        assert!(
+            s_out.contains("box-shadow:\n    0 0 0 1px rgba(255, 255, 255, 0.1),\n    0 6px 12px rgba(0, 0, 0, 0.6),\n    inset 0 1px 2px rgba(255, 255, 255, 0.2);"),
+            "multi-line box-shadow strip must preserve multi-line formatting without reflow: {s_out}"
+        );
+
+        // 3. R2 #1 (CorvusX): state-flag / `!important` / modifier override rules must be skipped.
+        let state_flag_html = r#"<!doctype html><html><head><style>
+body { background: #0b0d14; color: #f8fafc; }
+.panelInput { background: rgba(255, 255, 255, 0.15); border: 1px solid rgba(255, 255, 255, 0.18); }
+.panelInputGhost { border-color: rgba(168, 85, 247, 0.5) !important; box-shadow: 0 0 12px rgba(168, 85, 247, 0.25) !important; }
+.tab[data-state="active"] { border: 1px solid #38bdf8; box-shadow: 0 0 20px rgba(56, 189, 248, 0.5); }
+.card--glow { border: 1px solid #38bdf8; box-shadow: 0 0 24px rgba(56, 189, 248, 0.6); }
+</style></head><body>
+  <input class="panelInput panelInputGhost" />
+  <button class="tab" data-state="active">Tab</button>
+  <div class="card card--glow">Featured</div>
+</body></html>"#;
+        let (sf_out, sf_res) = process_source(state_flag_html, "state-flags.html", "html", Some(&glow_only));
+        assert!(!sf_res.changed, "state-flag, !important, and --glow variant selectors must all be skipped: {sf_out}");
+
+        // 4. R2 #4 (react-next-portfolio): visible `content: "◆"` glyph on `::before, ::after`
+        // must NEVER be deleted — it must repaint to solid color and keep `@media` overrides intact.
+        let glyph_html = r#"<!doctype html><html><head><style>
+body { background: #0f172a; color: #f8fafc; }
+.sectionTitle { position: relative; }
+.sectionTitle::before,
+.sectionTitle::after {
+  content: "◆";
+  position: absolute;
+  top: -40px;
+  font-size: 1.5rem;
+  background: linear-gradient(135deg, #a855f7, #ec4899);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+@media (max-width: 768px) {
+  .sectionTitle::before,
+  .sectionTitle::after { font-size: 1.2rem; }
+}
+</style></head><body><h2 class="sectionTitle">Projects</h2></body></html>"#;
+        let (gl_out, gl_res) = process_source(glyph_html, "glyph.html", "html", Some(&grad_only));
+        assert!(gl_res.changed, "expected visible glyph pseudo-element to repaint: {:?}", gl_res.skipped);
+        assert!(gl_out.contains("content: \"◆\";"), "visible glyph content must NEVER be deleted: {gl_out}");
+        assert!(gl_out.contains("color: #"), "visible glyph must be repainted with solid fallback color: {gl_out}");
+        assert!(gl_out.contains("@media (max-width: 768px)"), "@media override for surviving glyph must remain: {gl_out}");
+
+        // 5. R2 #9 (yellowmessenger/documentation): inline accent span `.gradient` inside a
+        // heading with readable ink must repaint with a solid contrast-checked accent color
+        // (NEVER delete `.gradient` to plain text) AND remove orphaned `@keyframes gradientShift`.
+        let accent_span_html = r#"<!doctype html><html><head><style>
+body { background: #ffffff; color: #111827; }
+.title { font-size: 3.5rem; color: #111827; }
+.gradient {
+  background: linear-gradient(135deg, #3b82f6 0%, #8b5cf6 50%, #06b6d4 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-size: 200% 200%;
+  animation: gradientShift 3s ease-in-out infinite;
+}
+@keyframes gradientShift {
+  0%, 100% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+}
+</style></head><body><h1 class="title">Build <span class="gradient">AI Agents</span></h1></body></html>"#;
+        let (ac_out, ac_res) = process_source(accent_span_html, "accent-span.html", "html", Some(&grad_only));
+        assert!(ac_res.changed, "expected .gradient accent span to repaint");
+        assert!(ac_out.contains(".gradient {\n  color: #"), ".gradient must repaint with solid accent color instead of being deleted: {ac_out}");
+        assert!(!ac_out.contains("@keyframes gradientShift"), "orphaned @keyframes gradientShift must be cleaned up: {ac_out}");
+
+        // 6. R2 #24 (snake-eater-ui): named grid variant `.snake-card-component__grid` paired
+        // with `.snake-card-component--grid` must be skipped (the grid defines the variant).
+        // Meanwhile an unrelated decorative `.heroGrid` with an attached comment cleans up cleanly
+        // without leaving orphaned comments or double blank lines.
+        let grid_variant_html = r#"<!doctype html><html><head><style>
+body { background: #0b0b0f; color: #f8fafc; }
+.snake-card-component--grid { position: relative; overflow: hidden; }
+.snake-card-component__grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(0deg, rgba(189, 189, 189, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(189, 189, 189, 0.05) 1px, transparent 1px);
+  background-size: 60px 60px;
+  pointer-events: none;
+}
+</style></head><body>
+  <div class="snake-card-component snake-card-component--grid"><div class="snake-card-component__grid"></div><p>Grid card</p></div>
+</body></html>"#;
+        let (gv_out, gv_res) = process_source(grid_variant_html, "grid-variant.html", "html", Some(&grid_only));
+        assert!(!gv_res.changed, "named grid variant must NOT be removed: {gv_out}");
+        assert!(
+            gv_res.skipped.iter().any(|s| s.reason.contains("named grid variant")),
+            "expected named grid variant skip record: {:?}",
+            gv_res.skipped
+        );
+
+        let decorative_grid_html = r#"<!doctype html><html><head><style>
+body { background: #0b0b0f; color: #f8fafc; }
+
+/* Decorative hero grid */
+.heroGrid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(142, 247, 250, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(142, 247, 250, 0.05) 1px, transparent 1px);
+  background-size: 64px 64px;
+  pointer-events: none;
+}
+
+.heroContent { position: relative; }
+</style></head><body>
+  <section><div class="heroGrid"></div><div class="heroContent">Hero</div></section>
+</body></html>"#;
+        let (dg_out, dg_res) = process_source(decorative_grid_html, "decorative-grid.html", "html", Some(&grid_only));
+        assert!(dg_res.changed, "expected decorative .heroGrid removed; skipped={:?}", dg_res.skipped);
+        assert!(!dg_out.contains(".heroGrid"), "decorative .heroGrid should be removed: {dg_out}");
+        assert!(!dg_out.contains("/* Decorative hero grid */"), "directly attached comment on deleted rule should be cleaned up: {dg_out}");
+        assert!(!dg_out.contains("\n\n\n"), "deleting rule must not leave consecutive blank lines: {dg_out}");
+
+        // 7. Greptile PR #1834 regressions:
+        // (a) `.action:hover` with BOTH `box-shadow` and `text-shadow` glows and no other hover change
+        // must evaluate combined proposed edits so hover feedback does not disappear.
+        let dual_hover_css = r#"body { background: #0f172a; color: #f8fafc; }
+.action { background: #1e293b; color: #f8fafc; }
+.action:hover {
+  box-shadow: 0 0 20px rgba(59, 130, 246, 0.7);
+  text-shadow: 0 0 14px rgba(59, 130, 246, 0.8);
+}
+"#;
+        let dual_hover_html = format!(
+            "<!doctype html><html><head><style>{dual_hover_css}</style></head><body><button class=\"action\">Go</button></body></html>"
+        );
+        let dual_doc = StaticDocument::parse(&dual_hover_html);
+        let (dh_edits, dh_skipped) = rewrite_css::rewrite_css_file_with_docs(
+            dual_hover_css,
+            &[&dual_doc],
+            Some(&glow_only),
+        );
+        assert!(
+            dh_edits.is_empty(),
+            "combined box-shadow + text-shadow hover rule must be skipped: edits={dh_edits:?}"
+        );
+        assert!(
+            dh_skipped.iter().any(|s| s.reason.contains("identical to base")),
+            "expected identical-to-base skip for combined hover glows: {dh_skipped:?}"
+        );
+
+        // (b) Ancestor state flag `.menu.is-open .entry` must be skipped just like trailing `.is-*`.
+        let ancestor_flag_html = r#"<!doctype html><html><head><style>
+body { background: #0d1117; color: #f8fafc; }
+.menu .entry { border: 1px solid #30363d; }
+.menu.is-open .entry { box-shadow: 0 0 22px rgba(59, 130, 246, 0.65); }
+</style></head><body><div class="menu is-open"><div class="entry">Item</div></div></body></html>"#;
+        let (af_out, af_res) = process_source(ancestor_flag_html, "ancestor-flag.html", "html", Some(&glow_only));
+        assert!(!af_res.changed, "ancestor .is-open state flag glow must be preserved: {af_out}");
+        assert!(
+            af_res.skipped.iter().any(|s| s.reason.contains("state-flag")),
+            "expected state-flag skip for .menu.is-open .entry: {:?}",
+            af_res.skipped
+        );
+
+        // (c) Small explicit CSS font-size on a `<span>` inside `<h1>` (`.caption { font-size: 12px }`)
+        // must honor 4.5:1 small-text contrast and NOT repaint with 3.0-4.5 stop `#8b5cf6` (4.23:1 on white).
+        let small_caption_html = r#"<!doctype html><html><head><style>
+body { background: #ffffff; color: #111827; }
+.caption { font-size: 12px; }
+.small-accent {
+  background: linear-gradient(90deg, #3b82f6, #8b5cf6);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+</style></head><body><h1>Headline <span class="caption small-accent">beta</span></h1></body></html>"#;
+        let (sc_out, _sc_res) = process_source(small_caption_html, "small-caption.html", "html", Some(&grad_only));
+        assert!(
+            !sc_out.contains("color: #8b5cf6") && !sc_out.contains("color: #3b82f6"),
+            "12px caption inside h1 must NOT receive <4.5:1 fallback color on white: {sc_out}"
+        );
+    }
+
+    #[test]
+    fn var_gradient_stops_and_narrowed_state_flag_scope() {
+        let grad_only: HashSet<String> = ["gradient-text".to_string()].into_iter().collect();
+        let glow_only: HashSet<String> = ["dark-glow".to_string()].into_iter().collect();
+
+        // 1. Functional color wrappers (`hsl(var(--primary))`, `rgb(var(--c))`), chained vars,
+        //    and top-level gradient custom properties (`background-image: var(--hero-grad)`).
+        let var_grad_html = r#"<!doctype html><html><head><style>
+:root {
+  --background: 240 10% 4%;
+  --foreground: 220 20% 92%;
+  --brand-hue: 32 95% 55%;
+  --primary: var(--brand-hue);
+  --accent: 280 60% 60%;
+  --rgb-stop: 56 189 248;
+  --hero-grad: linear-gradient(135deg, rgb(var(--rgb-stop)), #6366f1);
+}
+body { background-color: hsl(var(--background)); color: hsl(var(--foreground)); }
+.text-gradient-warm {
+  background-clip: text;
+  color: transparent;
+  background-image: linear-gradient(135deg, hsl(var(--primary)), hsl(var(--accent)));
+}
+.hero-var-grad {
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  background-image: var(--hero-grad);
+}
+</style></head><body>
+  <h2>Not another <span class="text-gradient-warm">travel app</span></h2>
+  <h1><span class="hero-var-grad">Launch faster</span></h1>
+</body></html>"#;
+        let (vg_out, vg_res) = process_source(var_grad_html, "var-grad.html", "html", Some(&grad_only));
+        assert!(vg_res.changed, "var() gradients should resolve and repaint: {:?}", vg_res.skipped);
+        assert!(
+            !vg_out.contains("background-clip: text") && !vg_out.contains("var(--hero-grad)"),
+            "both var() gradient rules should be stripped cleanly: {vg_out}"
+        );
+        assert!(
+            vg_out.contains("color: #f9941f;") && vg_out.contains("color: #38bdf8;"),
+            "should repaint with contrast-checked resolved stops (#f9941f and #38bdf8): {vg_out}"
+        );
+
+        // 2. Theme-conflicted custom properties (`:root` vs `.dark`) must NOT guess a theme
+        //    and bake one theme's hex into dual-theme CSS.
+        let dual_theme_html = r#"<!doctype html><html><head><style>
+:root { --background: 0 0% 100%; --primary: 221 83% 53%; --accent: 280 60% 50%; }
+.dark { --background: 240 10% 4%; --primary: 32 95% 55%; --accent: 280 60% 70%; }
+body { background-color: #09090b; color: #f8fafc; }
+.dual-grad {
+  background-clip: text;
+  color: transparent;
+  background-image: linear-gradient(135deg, hsl(var(--primary)), hsl(var(--accent)));
+}
+</style></head><body><h2><span class="dual-grad">Dual theme</span></h2></body></html>"#;
+        let (dt_out, dt_res) = process_source(dual_theme_html, "dual-theme.html", "html", Some(&grad_only));
+        assert!(
+            !dt_res.changed,
+            "dual-theme conflicted var() gradient must stay skipped instead of baking one theme's hex: {dt_out}"
+        );
+
+        // 3. Tailwind arbitrary `from-[hsl(var(--primary))]` and theme token `from-primary`
+        //    backed by `.text-primary { color: hsl(var(--primary)); }`.
+        let tw_var_html = r#"<!doctype html><html><head><style>
+:root { --primary: 32 95% 55%; --accent: 280 60% 60%; }
+body { background-color: #09090b; color: #f8fafc; }
+.text-primary { color: hsl(var(--primary)); }
+.text-accent { color: hsl(var(--accent)); }
+</style></head><body>
+  <h1><span class="bg-gradient-to-r from-primary to-accent bg-clip-text text-transparent">Theme token</span></h1>
+  <h2><span class="bg-gradient-to-r from-[hsl(var(--primary))] to-[hsl(var(--accent))] bg-clip-text text-transparent">Arbitrary var</span></h2>
+</body></html>"#;
+        let (tw_out, tw_res) = process_source(tw_var_html, "tw-var.html", "html", Some(&grad_only));
+        assert!(tw_res.changed, "Tailwind var() gradients should resolve and repaint: {:?}", tw_res.skipped);
+        assert!(
+            tw_out.contains("class=\"text-primary\"")
+                && tw_out.contains("class=\"text-[hsl(var(--primary))]\""),
+            "Tailwind var() gradients should select highest-contrast primary stop: {tw_out}"
+        );
+
+        // 4. Narrowed state-flag scope: structural/layout/lifecycle `.has-*`/`.is-*` classes
+        //    and non-state camelCase child parts (`.heroTitle` over `.hero`) must NOT be skipped,
+        //    while genuine interactive/emphasis state flags (`.is-highlight`, `.has-error`,
+        //    `.state-active`, `.panelInputGhost`) remain protected.
+        let narrow_flags_html = r#"<!doctype html><html><head><style>
+body { background: #0d1117; color: #f8fafc; }
+.hero { background: #0d1117; }
+.heroTitle { color: #f8fafc; text-shadow: 0 0 26px rgba(56, 189, 248, 0.75); }
+.card.has-icon { border: 1px solid #30363d; box-shadow: 0 0 26px rgba(56, 189, 248, 0.65); }
+.panel.is-loaded { border: 1px solid #30363d; box-shadow: 0 0 26px rgba(168, 85, 247, 0.65); }
+.field.has-error { border: 1px solid #ef4444; box-shadow: 0 0 22px rgba(239, 68, 68, 0.65); }
+.tile.is-highlight { color: #ffe500; box-shadow: 0 0 28px rgba(255, 229, 0, 0.5); }
+.item.state-active { border: 1px solid #38bdf8; box-shadow: 0 0 24px rgba(56, 189, 248, 0.6); }
+</style></head><body>
+  <section class="hero"><h1 class="heroTitle">Title</h1></section>
+  <div class="card has-icon">Card</div>
+  <div class="panel is-loaded">Panel</div>
+  <div class="field has-error">Error</div>
+  <div class="tile is-highlight">12</div>
+  <div class="item state-active">Active</div>
+</body></html>"#;
+        let (nf_out, nf_res) = process_source(narrow_flags_html, "narrow-flags.html", "html", Some(&glow_only));
+        assert!(nf_res.changed, "non-state .has-icon/.is-loaded/.heroTitle glows should strip: {:?}", nf_res.skipped);
+        assert!(
+            !nf_out.contains("text-shadow: 0 0 26px rgba(56, 189, 248, 0.75)"),
+            ".heroTitle over .hero must NOT be misclassified as a state modifier: {nf_out}"
+        );
+        assert!(
+            !nf_out.contains("box-shadow: 0 0 26px rgba(56, 189, 248, 0.65)"),
+            ".card.has-icon must NOT be skipped as a state flag: {nf_out}"
+        );
+        assert!(
+            !nf_out.contains("box-shadow: 0 0 26px rgba(168, 85, 247, 0.65)"),
+            ".panel.is-loaded must NOT be skipped as a state flag: {nf_out}"
+        );
+        assert!(
+            nf_out.contains("box-shadow: 0 0 22px rgba(239, 68, 68, 0.65)")
+                && nf_out.contains("box-shadow: 0 0 28px rgba(255, 229, 0, 0.5)")
+                && nf_out.contains("box-shadow: 0 0 24px rgba(56, 189, 248, 0.6)"),
+            ".has-error, .is-highlight, and .state-active must remain protected: {nf_out}"
+        );
+
+        // 5. Full-bleed positioned dark backdrop sibling (`<div class="absolute inset-0 bg-gradient-to-br ...">`)
+        //    under a white `body` with `h2.text-white` must NOT resolve background to white and pick dark blue
+        //    `text-primary` on a dark section (`arbiproseller-app.vercel.app` regression).
+        let backdrop_html = r#"<!doctype html><html><head><style>
+:root { --background: 0 0% 100%; --primary: 221.2 83.2% 53.3%; }
+body { background-color: hsl(var(--background)); }
+.text-primary { color: hsl(var(--primary)); }
+</style></head><body>
+  <section class="relative overflow-hidden">
+    <div class="absolute inset-0 bg-gradient-to-br from-[#020617] to-[#1e1b4b]"></div>
+    <div class="relative z-10">
+      <h2 class="text-3xl font-bold text-white">What <span class="bg-gradient-to-r from-primary to-purple-400 bg-clip-text text-transparent">S.P.R.I.N.T.</span> Stands For</h2>
+    </div>
+  </section>
+</body></html>"#;
+        let (bd_out, bd_res) = process_source(backdrop_html, "backdrop.html", "html", Some(&grad_only));
+        assert!(
+            !bd_res.changed,
+            "full-bleed sibling backdrop contradicting body bg must skip instead of picking dark-on-dark text-primary: {bd_out}"
+        );
+
+        // 6. Greptile PR #1846 regressions:
+        // (a) Scoped override of `:root` custom property (`.panel { --ink: 0 0% 100%; }`)
+        //     must make `--ink` ambiguous rather than reading global black.
+        let scoped_var_html = r#"<!doctype html><html><head><style>
+:root { --ink: 0 0% 0%; }
+body { background: #ffffff; }
+.panel { background: #ffffff; --ink: 0 0% 100%; }
+.grad-child {
+  color: hsl(var(--ink));
+  background-image: linear-gradient(90deg, #e2e8f0, #cbd5e1);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+</style></head><body><div class="panel"><span class="grad-child">Hi</span></div></body></html>"#;
+        let (sv_out, sv_res) = process_source(scoped_var_html, "scoped-var.html", "html", Some(&grad_only));
+        assert!(!sv_res.changed, "scoped --ink override must prevent trusting :root black ink: {sv_out}");
+
+        // (b) `.text-primary` overridden under dark media query must NOT emit `text-primary`.
+        let themed_tw_html = r#"<!doctype html><html><head><style>
+body { background: #ffffff; color: #cbd5e1; }
+.text-primary { color: #111111; }
+@media (prefers-color-scheme: dark) {
+  .text-primary { color: #ffffff; }
+}
+</style></head><body><h1><span class="bg-gradient-to-r from-primary to-slate-200 bg-clip-text text-transparent">Themed</span></h1></body></html>"#;
+        let (tt_out, tt_res) = process_source(themed_tw_html, "themed-tw.html", "html", Some(&grad_only));
+        assert!(
+            !tt_res.changed && !tt_out.contains("class=\"text-primary\""),
+            "conflicting @media .text-primary must not emit text-primary: {tt_out}"
+        );
+
+        // (c) Variable-backed `repeating-linear-gradient(...)` pattern fill must still be skipped.
+        let var_pattern_html = r#"<!doctype html><html><head><style>
+:root { --fill: repeating-linear-gradient(45deg, #000 0 2px, #fff 2px 4px); }
+body { background: #ffffff; color: #111111; }
+.striped-text {
+  background-image: var(--fill);
+  background-clip: text;
+  color: transparent;
+}
+</style></head><body><h1 class="striped-text">Pattern</h1></body></html>"#;
+        let (vp_out, vp_res) = process_source(var_pattern_html, "var-pattern.html", "html", Some(&grad_only));
+        assert!(!vp_res.changed, "var()-backed repeating pattern fill must be skipped: {vp_out}");
+
+        // (d) `opacity-100` on an `absolute inset-0` backdrop sibling must NOT be treated as
+        //     low-opacity (`opacity-10` prefix bug).
+        let opacity100_html = r#"<!doctype html><html><head><style>
+body { background: #ffffff; }
+</style></head><body>
+  <section class="relative">
+    <div class="absolute inset-0 opacity-100 bg-gradient-to-br from-[#020617] to-[#1e1b4b]"></div>
+    <div class="relative z-10">
+      <h1><span class="bg-gradient-to-r from-indigo-700 to-purple-300 bg-clip-text text-transparent">Dark</span></h1>
+    </div>
+  </section>
+</body></html>"#;
+        let (op_out, op_res) = process_source(opacity100_html, "opacity100.html", "html", Some(&grad_only));
+        assert!(!op_res.changed, "opacity-100 full-bleed backdrop sibling must block guessing white body bg: {op_out}");
+
+        // (e) Case-sensitive custom-property lookup: `--Brand` must NOT satisfy `var(--brand, ...)`.
+        let case_var_html = r#"<!doctype html><html><head><style>
+:root { --Brand: 0 0% 100%; }
+body { background: #09090b; color: #f8fafc; }
+.case-grad {
+  background-clip: text;
+  color: transparent;
+  background-image: linear-gradient(135deg, hsl(var(--brand, 32 95% 55%)), hsl(var(--brand, 32 95% 55%)));
+}
+.case-grad-two {
+  background-clip: text;
+  color: transparent;
+  background-image: linear-gradient(135deg, hsl(var(--brand, 32 95% 55%)), #38bdf8);
+}
+</style></head><body>
+  <h2><span class="case-grad">One</span></h2>
+  <h2><span class="case-grad-two">Two</span></h2>
+</body></html>"#;
+        let (cv_out, cv_res) = process_source(case_var_html, "case-var.html", "html", Some(&grad_only));
+        assert!(cv_res.changed, "case-grad-two should use var(--brand) fallback #f9941f, not --Brand #ffffff: {:?}", cv_res.skipped);
+        assert!(
+            !cv_out.contains("color: #ffffff"),
+            "--Brand must NOT match var(--brand): {cv_out}"
+        );
+
+        // (f) Hover-only `.text-primary:hover` without a bare `.text-primary` utility must NOT
+        //     be treated as defining `text-primary`.
+        let hover_only_tw_html = r#"<!doctype html><html><head><style>
+body { background: #ffffff; color: #cbd5e1; }
+.text-primary:hover { color: #111111; }
+</style></head><body><h1><span class="bg-gradient-to-r from-primary to-slate-200 bg-clip-text text-transparent">HoverOnly</span></h1></body></html>"#;
+        let (ho_out, ho_res) = process_source(hover_only_tw_html, "hover-only-tw.html", "html", Some(&grad_only));
+        assert!(
+            !ho_res.changed && !ho_out.contains("class=\"text-primary\""),
+            "hover-only .text-primary:hover must not approve emitting text-primary: {ho_out}"
+        );
+    }
+
+    #[test]
+    fn round3_shared_multilayer_bg_lists_glow_orb_empty_media_rule_and_selectable_grid() {
+        let grid_only: HashSet<String> = ["codex-grid-background".to_string()].into_iter().collect();
+        let glow_and_radial: HashSet<String> = [
+            "dark-glow".to_string(),
+            "radial-halo".to_string(),
+            "radial-spotlight-glow".to_string(),
+        ]
+        .into_iter()
+        .collect();
+
+        // (a) R3 Diff 15 (mxsm/rocketmq-rust auth.css): stripping 2 grid layers from a 4-layer
+        //     `background` MUST shorten paired `background-size`, `background-position`, and
+        //     `background-repeat` lists to match the surviving layer indices (and preserve formatting).
+        let multilayer_html = r#"<!doctype html><html><head><style>
+body { background: #050811; color: #f8fafc; }
+.auth-console-grid {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(148, 163, 184, 0.08) 1px, transparent 1px),
+    linear-gradient(180deg, rgba(148, 163, 184, 0.08) 1px, transparent 1px),
+    linear-gradient(90deg, transparent, rgba(34, 211, 238, 0.08), transparent),
+    radial-gradient(circle at 50% 100%, rgba(15, 23, 42, 0.62), rgba(2, 6, 23, 0.2));
+  background-size: 56px 56px, 56px 56px, auto, auto;
+  background-position: 0 0, 0 0, center top, center bottom;
+  background-repeat: repeat, repeat, no-repeat, no-repeat;
+}
+</style></head><body><div class="auth-console-grid"></div></body></html>"#;
+        let (ml_out, ml_res) = process_source(multilayer_html, "auth.html", "html", Some(&grid_only));
+        assert!(ml_res.changed, "grid layers should be stripped from .auth-console-grid: {:?}", ml_res.skipped);
+        assert!(
+            !ml_out.contains("56px 56px"),
+            "paired background-size entries for removed grid layers must be dropped: {ml_out}"
+        );
+        assert!(
+            ml_out.contains("background-size: auto, auto;")
+                && ml_out.contains("background-position: center top, center bottom;")
+                && ml_out.contains("background-repeat: no-repeat, no-repeat;"),
+            "paired background-size/position/repeat lists must match the 2 surviving layers: {ml_out}"
+        );
+
+        // (b) R3 Diff 3 (AHMADMUGHAL322/CryptoPulseNextJs Hero.module.css): a dedicated glow-only
+        //     element (`.glowEffect` with `filter: blur(30px)`, `animation: pulse`, and responsive
+        //     `@media` sizing rules `.logoWrapper, .glowEffect`) is removed whole when all paint
+        //     is stripped and the DOM element is cleanly removable, and skipped when only part of
+        //     its paint can be removed (e.g. `--rule dark-glow` alone).
+        let orb_with_media_html = r#"<!doctype html><html><head><style>
+body { background: #090d16; color: #f8fafc; }
+.glowEffect {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 400px;
+  height: 400px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(91, 104, 223, 0.4) 0%, rgba(0, 246, 255, 0.2) 50%, transparent 70%);
+  filter: blur(30px);
+  z-index: -1;
+  animation: pulse 6s infinite ease-in-out;
+  box-shadow: 0 0 80px rgba(91, 104, 223, 0.5);
+}
+@keyframes pulse {
+  0%, 100% { transform: translate(-50%, -50%) scale(1); opacity: 0.7; }
+  50% { transform: translate(-50%, -50%) scale(1.2); opacity: 0.4; }
+}
+@media (max-width: 768px) {
+  .logoWrapper,
+  .glowEffect {
+    width: 250px;
+    height: 250px;
+  }
+}
+</style></head><body><div class="imageContent"><div class="logoWrapper"></div><div class="glowEffect"></div></div></body></html>"#;
+        let (orb_out, orb_res) = process_source(orb_with_media_html, "hero-orb.html", "html", Some(&glow_and_radial));
+        assert!(
+            orb_res.changed,
+            "cleanly removable dedicated glow-only element should be removed whole (skipped={:?}): {orb_out}",
+            orb_res.skipped
+        );
+        assert!(
+            !orb_out.contains("glowEffect") && !orb_out.contains("@keyframes pulse"),
+            "whole-element removal must remove rule, @keyframes pulse, @media selector, and div: {orb_out}"
+        );
+        assert!(
+            orb_out.contains(".logoWrapper {\n    width: 250px;"),
+            "surviving .logoWrapper @media sizing rule must remain intact: {orb_out}"
+        );
+        let dark_glow_only: HashSet<String> = ["dark-glow".to_string()].into_iter().collect();
+        let (orb_partial_out, orb_partial_res) =
+            process_source(orb_with_media_html, "hero-orb-partial.html", "html", Some(&dark_glow_only));
+        assert!(
+            !orb_partial_res.changed,
+            "partial dark-glow-only run with remaining radial-gradient must still skip: {orb_partial_out}"
+        );
+        assert!(
+            orb_partial_res.skipped.iter().any(|s| s.reason.contains("dedicated glow-only element")),
+            "expected dedicated glow-only element skip reason on partial filter: {:?}",
+            orb_partial_res.skipped
+        );
+        // When nested inside `.logoWrapper`, `dark-glow` is waived by the brand/logo guard,
+        // leaving `box-shadow` intact -> whole-orb guard must still skip cleanly (no half-stripped orb).
+        let orb_in_logo_html = orb_with_media_html.replace(
+            "<div class=\"logoWrapper\"></div><div class=\"glowEffect\"></div>",
+            "<div class=\"logoWrapper\"><div class=\"glowEffect\"></div></div>",
+        );
+        let (_, orb_in_logo_res) =
+            process_source(&orb_in_logo_html, "hero-orb-logo.html", "html", Some(&glow_and_radial));
+        assert!(
+            !orb_in_logo_res.changed,
+            "orb whose box-shadow is waived by brand/logo guard must still skip cleanly"
+        );
+
+        // (c) R3 Diff 19: an orphan custom-property cleanup inside `@media` MUST collapse
+        //     the emptied CSS rule (and empty `@media` if nothing remains) instead of leaving
+        //     `.hero-grid { }` behind.
+        let media_var_html = r#"<!doctype html><html><head><style>
+body { background: #090d16; color: #f8fafc; }
+.hero-grid {
+  position: absolute;
+  inset: 0;
+  --grid-color: rgba(79, 79, 79, 0.18);
+  background-image:
+    linear-gradient(to right, var(--grid-color) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-color) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+@media (prefers-color-scheme: light) {
+  .other { background: #f0f0f0; }
+  .hero-grid {
+    --grid-color: rgba(0, 0, 0, 0.1);
+  }
+}
+</style></head><body><div class="hero-grid"></div><div class="other">Hi</div></body></html>"#;
+        let (mv_out, mv_res) = process_source(media_var_html, "media-var.html", "html", Some(&grid_only));
+        assert!(mv_res.changed, "decorative .hero-grid should be cleaned: {:?}", mv_res.skipped);
+        assert!(
+            !mv_out.contains(".hero-grid {"),
+            "emptied .hero-grid rule inside @media must be collapsed completely: {mv_out}"
+        );
+        assert!(
+            mv_out.contains(".other { background: #f0f0f0; }"),
+            "sibling rule inside @media must stay intact: {mv_out}"
+        );
+
+        // (d) R3 Diffs 11 & 19 (CubeSeven/tabplusplus ntp.css): a grid that defines a selectable
+        //     background design (`/* Design 2: Grid Mask */`, sibling of Design 1 and Design 3)
+        //     must be skipped as a named design/variant rather than stripped as decoration.
+        let selectable_design_html = r#"<!doctype html><html><head><style>
+body { background: #030303; color: #f8fafc; }
+/* Design 1: SVG Blobs Layer */
+.bg-layer-1 svg { filter: blur(40px); }
+
+/* Design 2: Grid Mask */
+.grid-mask-bg {
+  background: #000;
+}
+.grid-pattern {
+  position: absolute;
+  inset: 0;
+  --grid-color: rgba(79, 79, 79, 0.18);
+  background-image:
+    linear-gradient(to right, var(--grid-color) 2px, transparent 2px),
+    linear-gradient(to bottom, var(--grid-color) 1px, transparent 1px);
+  background-size: 14px 24px;
+  mask-image: radial-gradient(ellipse 80% 50% at 50% 0%, #000 70%, transparent 110%);
+}
+
+/* Design 3: Grid SVG */
+.bg-layer-3 { background: #000; }
+
+@media (prefers-color-scheme: light) {
+  .grid-pattern {
+    --grid-color: rgba(0, 0, 0, 0.1);
+  }
+}
+</style></head><body><div class="bg-layer active grid-mask-bg"><div class="grid-pattern"></div></div></body></html>"#;
+        let (sd_out, sd_res) = process_source(selectable_design_html, "ntp.html", "html", Some(&grid_only));
+        assert!(
+            !sd_res.changed,
+            "selectable 'Design 2: Grid Mask' variant must be skipped completely: {sd_out}"
+        );
+        assert!(
+            sd_res.skipped.iter().any(|s| s.reason.contains("named grid variant")),
+            "expected named grid variant skip for Design 2: Grid Mask: {:?}",
+            sd_res.skipped
+        );
+
+        // (e) Greptile PR #1849 regressions:
+        // (1) Surviving `none` / `var(...)` layers must keep their paired `background-size` entries.
+        let none_layer_html = r#"<!doctype html><html><head><style>
+body { background: #050811; }
+.mixed-grid {
+  background-image:
+    linear-gradient(90deg, rgba(148, 163, 184, 0.08) 1px, transparent 1px),
+    linear-gradient(180deg, rgba(148, 163, 184, 0.08) 1px, transparent 1px),
+    none,
+    url("a.png"),
+    url("b.png");
+  background-size: 56px 56px, 56px 56px, 10px 10px, 100px 100px, cover;
+}
+</style></head><body><div class="mixed-grid"></div></body></html>"#;
+        let (nl_out, nl_res) = process_source(none_layer_html, "none-layer.html", "html", Some(&grid_only));
+        assert!(nl_res.changed, "grid layer should strip while keeping none/url layers");
+        assert!(
+            nl_out.contains("background-size: 10px 10px, 100px 100px, cover;"),
+            "surviving none + 2 url layers must keep all 3 paired sizes: {nl_out}"
+        );
+
+        // (2) Competing fallback + winning `background-image` declarations: paired `background-size`
+        //     must use the winning (last) declaration's surviving layer indices, not the earlier fallback.
+        let fallback_bg_html = r#"<!doctype html><html><head><style>
+body { background: #050811; }
+.fallback-grid {
+  background-image:
+    linear-gradient(90deg, rgba(148, 163, 184, 0.08) 1px, transparent 1px),
+    url("fallback.png");
+  background-image:
+    linear-gradient(90deg, rgba(148, 163, 184, 0.08) 1px, transparent 1px),
+    linear-gradient(180deg, rgba(148, 163, 184, 0.08) 1px, transparent 1px),
+    url("modern.webp");
+  background-size: 56px 56px, 100px 100px, cover;
+}
+</style></head><body><div class="fallback-grid"></div></body></html>"#;
+        let (fb_out, fb_res) = process_source(fallback_bg_html, "fallback-bg.html", "html", Some(&grid_only));
+        assert!(fb_res.changed, "fallback + winning grid layers should strip");
+        assert!(
+            fb_out.contains("background-size: cover;"),
+            "paired background-size must match the winning (last) declaration (cover, not 100px 100px): {fb_out}"
+        );
+
+        // (3) Linked CSS painting `.hero-grid` (e.g. solid background in another stylesheet):
+        //     Pass 2 of `collapse_all_emptied_css_rules` must check `ctx.stylesheet_rules` and
+        //     keep `.hero-grid { position: absolute; inset: 0; }` alive when linked CSS paints it.
+        let dir = std::env::temp_dir().join(format!("distill-r3-linked-paint-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let html_file = dir.join("index.html");
+        let linked_file = dir.join("theme.css");
+        std::fs::write(&linked_file, ".hero-grid { background: #1e293b; }\n").unwrap();
+        std::fs::write(
+            &html_file,
+            r#"<!doctype html><html><head><link rel="stylesheet" href="./theme.css"><style>
+body { background: #090d16; }
+.hero-grid {
+  position: absolute;
+  inset: 0;
+  --grid-color: rgba(79, 79, 79, 0.18);
+  background-image:
+    linear-gradient(to right, var(--grid-color) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-color) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+@media (prefers-color-scheme: light) {
+  .hero-grid {
+    --grid-color: rgba(0, 0, 0, 0.1);
+  }
+}
+</style></head><body><div class="hero-grid"></div></body></html>"#,
+        )
+        .unwrap();
+        let opts = DistillOptions {
+            paths: vec![dir.clone()],
+            write: true,
+            rules: Some(grid_only.clone()),
+            json: false,
+            ..Default::default()
+        };
+        let _ = execute(&opts).unwrap();
+        let new_html = std::fs::read_to_string(&html_file).unwrap();
+        assert!(
+            new_html.contains("position: absolute;") && new_html.contains("inset: 0;"),
+            "positioning on .hero-grid must stay intact when linked CSS paints it: {new_html}"
+        );
+        assert!(
+            !new_html.contains("@media (prefers-color-scheme: light)"),
+            "emptied @media rule must still be collapsed: {new_html}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn structural_selectable_variant_guard_protects_switched_layers() {
+        let grid_only: HashSet<String> = ["codex-grid-background".to_string()].into_iter().collect();
+        let radial_only: HashSet<String> = [
+            "radial-halo".to_string(),
+            "radial-spotlight-glow".to_string(),
+        ]
+        .into_iter()
+        .collect();
+
+        // 1. Signal 1a: CSS hidden-by-default + active reveal on generic sibling layers
+        //    (zero variant/design/bg-layer names anywhere; grid on child inside sibling wrapper).
+        let css_toggle_html = r#"<!doctype html><html><head><style>
+body { background: #030303; }
+.stage { position: fixed; inset: 0; }
+.pane { position: absolute; inset: 0; opacity: 0; visibility: hidden; }
+.pane.shown { opacity: 1; visibility: visible; }
+.lines {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, rgba(79, 79, 79, 0.18) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(79, 79, 79, 0.18) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+</style></head><body>
+  <div class="stage">
+    <div class="pane pane-a shown"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="30"/></svg></div>
+    <div class="pane pane-b"><div class="lines"></div></div>
+    <div class="pane pane-c"><svg viewBox="0 0 100 100"><rect width="40" height="40"/></svg></div>
+  </div>
+</body></html>"#;
+        let (out1, res1) = process_source(css_toggle_html, "css-toggle.html", "html", Some(&grid_only));
+        assert!(!res1.changed, "CSS-toggled sibling layer must be protected: {out1}");
+        assert!(
+            res1.skipped.iter().any(|s| s.reason.contains("selectable variant layer")),
+            "expected structural selectable variant skip: {:?}",
+            res1.skipped
+        );
+
+        // 2. Signal 1b: Pure-CSS `:checked ~` radio switcher (no shared base class).
+        let checked_css_html = r#"<!doctype html><html><head><style>
+body { background: #090d16; }
+.surf-a, .surf-b { display: none; position: fixed; inset: 0; }
+#pick-a:checked ~ .surf-a { display: block; background: #111827; }
+#pick-b:checked ~ .surf-b { display: block; }
+.surf-b {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+</style></head><body>
+  <div class="picker">
+    <input type="radio" id="pick-a" name="surf" checked>
+    <input type="radio" id="pick-b" name="surf">
+    <div class="surf-a"></div>
+    <div class="surf-b"></div>
+  </div>
+</body></html>"#;
+        let (out2, res2) = process_source(checked_css_html, "checked-css.html", "html", Some(&grid_only));
+        assert!(!res2.changed, "pure-CSS :checked ~ sibling switcher must be protected: {out2}");
+        assert!(res2.skipped.iter().any(|s| s.reason.contains("selectable variant layer")));
+
+        // 3. Signal 2a: Radio input group matching sibling `data-*` attribute values.
+        let radio_html = r#"<!doctype html><html><head><style>
+body { background: #090d16; }
+.opt-lines {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+</style></head><body>
+  <form>
+    <input type="radio" name="backdrop" value="plain" checked>
+    <input type="radio" name="backdrop" value="mesh">
+  </form>
+  <div class="stage">
+    <div class="opt-plain" data-backdrop="plain"></div>
+    <div class="opt-lines" data-backdrop="mesh"></div>
+  </div>
+</body></html>"#;
+        let (out3, res3) = process_source(radio_html, "radio.html", "html", Some(&grid_only));
+        assert!(!res3.changed, "radio-switched sibling layer must be protected: {out3}");
+        assert!(res3.skipped.iter().any(|s| s.reason.contains("selectable variant layer")));
+
+        // 4. Signal 2b: `<select><option>` switcher matching sibling unique class suffixes.
+        let select_html = r#"<!doctype html><html><head><style>
+body { background: #090d16; }
+.canvas-lines {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+</style></head><body>
+  <select aria-label="Surface">
+    <option value="solid">Solid</option>
+    <option value="lines">Lines</option>
+  </select>
+  <div class="stage">
+    <div class="canvas-solid"></div>
+    <div class="canvas-lines"></div>
+  </div>
+</body></html>"#;
+        let (out4, res4) = process_source(select_html, "select.html", "html", Some(&grid_only));
+        assert!(!res4.changed, "select-switched sibling layer must be protected: {out4}");
+        assert!(res4.skipped.iter().any(|s| s.reason.contains("selectable variant layer")));
+
+        // 5. Signal 2c: `<button data-pick="...">` switcher (also protects radial glow variant).
+        let button_html = r#"<!doctype html><html><head><style>
+body { background: #090d16; }
+.opt-lines {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+.opt-aurora {
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(circle at 50% 0%, rgba(99, 102, 241, 0.45), transparent 70%);
+}
+</style></head><body>
+  <div class="toolbar">
+    <button type="button" data-pick="0">Clean</button>
+    <button type="button" data-pick="1">Lines</button>
+    <button type="button" data-pick="2">Aurora</button>
+  </div>
+  <div class="stage">
+    <div class="opt-clean" data-pick="0"></div>
+    <div class="opt-lines" data-pick="1"></div>
+    <div class="opt-aurora" data-pick="2"></div>
+  </div>
+</body></html>"#;
+        let (out5a, res5a) = process_source(button_html, "button-grid.html", "html", Some(&grid_only));
+        assert!(!res5a.changed, "button data-attr switched grid layer must be protected: {out5a}");
+        let (out5b, res5b) = process_source(button_html, "button-radial.html", "html", Some(&radial_only));
+        assert!(!res5b.changed, "button data-attr switched radial layer must be protected: {out5b}");
+
+        // 6. Signal 3a: Inline `<script>` toggling shared `.pane` class (no CSS hide rule, no controls).
+        let js_shared_html = r#"<!doctype html><html><head><style>
+body { background: #090d16; }
+.opt-lines {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+</style></head><body>
+  <div class="stage">
+    <div class="pane opt-solid"></div>
+    <div class="pane opt-lines"></div>
+  </div>
+  <script>
+    let current = 0;
+    const panes = document.querySelectorAll('.pane');
+    window.addEventListener('keydown', () => {
+      current = (current + 1) % panes.length;
+      panes.forEach((p, idx) => p.classList.toggle('is-on', idx === current));
+    });
+  </script>
+</body></html>"#;
+        let (out6, res6) = process_source(js_shared_html, "js-shared.html", "html", Some(&grid_only));
+        assert!(!res6.changed, "inline JS toggling shared sibling class must protect layer: {out6}");
+        assert!(res6.skipped.iter().any(|s| s.reason.contains("selectable variant layer")));
+
+        // 7. Signal 3b: Inline `<script>` toggling sibling IDs via template prefix + inline style grid.
+        let js_prefix_inline_html = r#"<!doctype html><html><head><style>
+body { background: #090d16; }
+</style></head><body>
+  <div class="stage">
+    <div id="layer-0" style="position:absolute;inset:0;background:#111;"></div>
+    <div id="layer-1" style="position:absolute;inset:0;background-image:linear-gradient(to right, rgba(255,255,255,0.08) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.08) 1px, transparent 1px);background-size:24px 24px;"></div>
+  </div>
+  <script>
+    function showLayer(n) {
+      for (let i = 0; i < 2; i++) {
+        document.getElementById(`layer-${i}`).style.display = i === n ? 'block' : 'none';
+      }
+    }
+  </script>
+</body></html>"#;
+        let (out7, res7) =
+            process_source(js_prefix_inline_html, "js-inline.html", "html", Some(&grid_only));
+        assert!(
+            !res7.changed,
+            "inline style grid toggled by JS template prefix must be protected: {out7}"
+        );
+
+        // 8. Linked `.css` file verified against referencing HTML switcher page.
+        let dir = std::env::temp_dir().join(format!("distill-struct-variant-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let html_file = dir.join("index.html");
+        let css_file = dir.join("styles.css");
+        std::fs::write(
+            &css_file,
+            r#"body { background: #030303; }
+.pane { position: absolute; inset: 0; opacity: 0; visibility: hidden; }
+.pane.active { opacity: 1; visibility: visible; }
+.lines {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, rgba(79, 79, 79, 0.18) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(79, 79, 79, 0.18) 1px, transparent 1px);
+  background-size: 14px 24px;
+}
+"#,
+        )
+        .unwrap();
+        std::fs::write(
+            &html_file,
+            r#"<!doctype html><html><head><link rel="stylesheet" href="styles.css"></head><body>
+  <div class="stage">
+    <div class="pane pane-0 active"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="40"/></svg></div>
+    <div class="pane pane-1"><div class="lines"></div></div>
+  </div>
+</body></html>"#,
+        )
+        .unwrap();
+        let opts = DistillOptions {
+            paths: vec![dir.clone()],
+            write: true,
+            rules: Some(grid_only.clone()),
+            json: false,
+            ..Default::default()
+        };
+        let outcome = execute(&opts).unwrap();
+        assert_eq!(
+            outcome.summary.total_edits, 0,
+            "linked CSS selectable variant layer must have zero edits: {:?}",
+            outcome.files
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // 9. Negative / False-positive guards — ordinary decorative grids MUST STILL BE STRIPPED:
+        // (a) Decorative hero grid sitting next to a decorative orb + unrelated button + Next.js payload.
+        let hero_html = r#"<!doctype html><html><head><style>
+body { background: #090d16; }
+.hero { position: relative; min-height: 400px; }
+.hero-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+.hero-orb { position: absolute; width: 300px; height: 300px; border-radius: 9999px; }
+</style></head><body>
+  <section class="hero">
+    <div class="hero-orb"></div>
+    <div class="hero-grid"></div>
+    <div class="hero-copy"><h1>Ship faster</h1><button data-open="true">Start</button></div>
+  </section>
+  <script>self.__next_f.push([1,"hero-grid hero-orb classList.toggle"])</script>
+</body></html>"#;
+        let (neg_a, res_neg_a) = process_source(hero_html, "hero-neg.html", "html", Some(&grid_only));
+        assert!(
+            res_neg_a.changed && !neg_a.contains("linear-gradient"),
+            "ordinary hero grid next to orb + Next.js payload must still be stripped: {neg_a}"
+        );
+
+        // (b) Decorative grid inside a prose-bearing content tab panel switched by role="tab".
+        let tab_panel_html = r#"<!doctype html><html><head><style>
+body { background: #090d16; color: #fff; }
+.tab-panel { display: none; position: relative; }
+.tab-panel.active { display: block; }
+.panel-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+</style></head><body>
+  <div role="tablist">
+    <button role="tab" aria-controls="panel-1">Analytics</button>
+    <button role="tab" aria-controls="panel-2">Billing</button>
+  </div>
+  <div class="panels">
+    <div id="panel-1" class="tab-panel active">
+      <div class="panel-grid"></div>
+      <h2>Analytics</h2>
+      <p>Track all your production metrics in real time across every region.</p>
+    </div>
+    <div id="panel-2" class="tab-panel">
+      <h2>Billing</h2>
+      <p>Automated invoicing and usage-based metering out of the box.</p>
+    </div>
+  </div>
+</body></html>"#;
+        let (neg_b, res_neg_b) = process_source(tab_panel_html, "tabs-neg.html", "html", Some(&grid_only));
+        assert!(
+            res_neg_b.changed && !neg_b.contains("linear-gradient"),
+            "decorative grid inside prose-bearing content tab panel must still be stripped: {neg_b}"
+        );
+
+        // (c) One-way scroll-reveal IntersectionObserver on sibling decorative divs.
+        let scroll_reveal_html = r#"<!doctype html><html><head><style>
+body { background: #090d16; }
+.reveal { opacity: 0; transform: translateY(20px); }
+.reveal.visible { opacity: 1; transform: none; }
+.grid-backdrop {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+</style></head><body>
+  <div class="hero">
+    <div class="reveal grid-backdrop"></div>
+    <div class="reveal orb-backdrop"></div>
+  </div>
+  <script>
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach((e) => { if (e.isIntersecting) e.target.classList.add('visible'); });
+    });
+    document.querySelectorAll('.reveal').forEach((el) => io.observe(el));
+  </script>
+</body></html>"#;
+        let (neg_c, res_neg_c) =
+            process_source(scroll_reveal_html, "scroll-neg.html", "html", Some(&grid_only));
+        assert!(
+            res_neg_c.changed && !neg_c.contains("linear-gradient"),
+            "scroll-reveal decorative grid must still be stripped: {neg_c}"
+        );
+
+        // (d) Identical decorative grid applied to ALL sibling panes (not a variant choice).
+        let uniform_html = r#"<!doctype html><html><head><style>
+body { background: #090d16; }
+.pane {
+  display: none;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+.pane.active { display: block; }
+</style></head><body>
+  <div class="stage">
+    <div class="pane active" id="p1"></div>
+    <div class="pane" id="p2"></div>
+  </div>
+</body></html>"#;
+        let (neg_d, res_neg_d) = process_source(uniform_html, "uniform-neg.html", "html", Some(&grid_only));
+        assert!(
+            res_neg_d.changed && !neg_d.contains("linear-gradient"),
+            "uniform grid applied to ALL siblings must still be stripped: {neg_d}"
+        );
+
+        // 10. Greptile PR #1856 regressions:
+        // (a) Unicode CSS values (e.g. `font-family: 微软雅黑;`, 12 bytes) must never panic in `strip_important_trimmed`.
+        let unicode_css_html = r#"<!doctype html><html><head><style>
+body { background: #090d16; font-family: 微软雅黑; }
+.hero-orb { position: absolute; width: 200px; height: 200px; }
+.hero-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+</style></head><body>
+  <div class="hero">
+    <div class="hero-orb"></div>
+    <div class="hero-grid"></div>
+  </div>
+</body></html>"#;
+        let (u_out, u_res) = process_source(unicode_css_html, "unicode-css.html", "html", Some(&grid_only));
+        assert!(
+            u_res.changed && !u_out.contains("linear-gradient"),
+            "unicode CSS must not panic and must still strip ordinary hero grid: {u_out}"
+        );
+
+        // (b) Ancestor-scoped `.modal .pane { display: none }` must NOT protect `.pane` siblings outside `.modal`.
+        let unrelated_ancestor_html = r#"<!doctype html><html><head><style>
+body { background: #090d16; }
+.modal .pane { display: none; }
+.modal .pane.active { display: block; }
+.hero-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+</style></head><body>
+  <div class="hero">
+    <div class="pane hero-orb"></div>
+    <div class="pane hero-grid"></div>
+  </div>
+</body></html>"#;
+        let (ua_out, ua_res) =
+            process_source(unrelated_ancestor_html, "unrelated-ancestor.html", "html", Some(&grid_only));
+        assert!(
+            ua_res.changed && !ua_out.contains("linear-gradient"),
+            "ancestor-scoped .modal .pane rules must not protect siblings outside .modal: {ua_out}"
+        );
+
+        // (c) One-way constant metadata `setAttribute('aria-hidden', 'true')` must NOT mark
+        //     always-visible decorative siblings as selectable, whereas dynamic `setAttribute` does.
+        let metadata_write_html = r#"<!doctype html><html><head><style>
+body { background: #090d16; }
+.hero-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+</style></head><body>
+  <div class="hero">
+    <div class="decoration hero-orb"></div>
+    <div class="decoration hero-grid"></div>
+  </div>
+  <script>
+    document.querySelectorAll('.decoration').forEach((el) => el.setAttribute('aria-hidden', 'true'));
+  </script>
+</body></html>"#;
+        let (mw_out, mw_res) =
+            process_source(metadata_write_html, "metadata-write.html", "html", Some(&grid_only));
+        assert!(
+            mw_res.changed && !mw_out.contains("linear-gradient"),
+            "one-way setAttribute('aria-hidden', 'true') must not protect decorative siblings: {mw_out}"
+        );
+
+        let dynamic_attr_switch_html = r#"<!doctype html><html><head><style>
+body { background: #090d16; }
+.opt-lines {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+</style></head><body>
+  <div class="stage">
+    <div class="pane opt-solid"></div>
+    <div class="pane opt-lines"></div>
+  </div>
+  <script>
+    function select(idx) {
+      document.querySelectorAll('.pane').forEach((el, i) => {
+        el.setAttribute('aria-hidden', i === idx ? 'false' : 'true');
+      });
+    }
+  </script>
+</body></html>"#;
+        let (da_out, da_res) =
+            process_source(dynamic_attr_switch_html, "dynamic-attr.html", "html", Some(&grid_only));
+        assert!(
+            !da_res.changed,
+            "dynamic setAttribute('aria-hidden', ternary) switcher must still protect layer: {da_out}"
+        );
+
+        // (d) Identical inline grid on ALL switched `.pane` siblings must be stripped
+        //     just like the equivalent uniform stylesheet rule.
+        let uniform_inline_html = r#"<!doctype html><html><head><style>
+body { background: #090d16; }
+.pane { display: none; }
+.pane.active { display: block; }
+</style></head><body>
+  <div class="stage">
+    <div class="pane active" id="p1" style="background-image: linear-gradient(to right, rgba(255,255,255,0.08) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.08) 1px, transparent 1px); background-size: 24px 24px;"></div>
+    <div class="pane" id="p2" style="background-image: linear-gradient(to right, rgba(255,255,255,0.08) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.08) 1px, transparent 1px); background-size: 24px 24px;"></div>
+  </div>
+</body></html>"#;
+        let (ui_out, ui_res) =
+            process_source(uniform_inline_html, "uniform-inline.html", "html", Some(&grid_only));
+        assert!(
+            ui_res.changed && !ui_out.contains("linear-gradient"),
+            "identical inline grids across all switched siblings must be stripped: {ui_out}"
+        );
+
+        // (e) Functional pseudo-class containing `[data-*]` (e.g. `.host:not([data-off]) .pane`)
+        //     must stay valid CSS after stripping dynamic state and keep switched layers protected.
+        let functional_prefix_html = r#"<!doctype html><html><head><style>
+body { background: #090d16; }
+.host:not([data-off]) .pane { display: none; }
+.host:not([data-off]) .pane.active { display: block; }
+.opt-lines {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+</style></head><body>
+  <div class="host">
+    <div class="pane opt-solid active"></div>
+    <div class="pane opt-lines"></div>
+  </div>
+</body></html>"#;
+        let (fp_out, fp_res) =
+            process_source(functional_prefix_html, "func-prefix.html", "html", Some(&grid_only));
+        assert!(
+            !fp_res.changed,
+            "functional :not([data-off]) prefix on switched panes must keep layer protected: {fp_out}"
+        );
+
+        // (f) Mixed property + attribute switch (`p.hidden = true` + `selected.removeAttribute('hidden')`)
+        //     must be recognized as a two-way toggle.
+        let mixed_hidden_html = r#"<!doctype html><html><head><style>
+body { background: #090d16; }
+.opt-lines {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+</style></head><body>
+  <div class="stage">
+    <div class="pane opt-solid"></div>
+    <div class="pane opt-lines" hidden></div>
+  </div>
+  <script>
+    function show(idx) {
+      const panes = document.querySelectorAll('.pane');
+      panes.forEach((p) => { p.hidden = true; });
+      panes[idx].removeAttribute('hidden');
+    }
+  </script>
+</body></html>"#;
+        let (mh_out, mh_res) =
+            process_source(mixed_hidden_html, "mixed-hidden.html", "html", Some(&grid_only));
+        assert!(
+            !mh_res.changed,
+            "mixed p.hidden = true + removeAttribute('hidden') switcher must protect layer: {mh_out}"
+        );
+
+        // (g) Two switched panes sharing the same inline gradient while their classes set
+        //     different stylesheet `background-size` values (16px vs 48px) are distinct choices
+        //     and must both stay protected.
+        let diff_size_inline_html = r#"<!doctype html><html><head><style>
+body { background: #090d16; }
+.pane { display: none; }
+.pane.active { display: block; }
+.fine { background-size: 16px 16px; }
+.coarse { background-size: 48px 48px; }
+</style></head><body>
+  <div class="stage">
+    <div class="pane fine active" style="background-image: linear-gradient(to right, rgba(255,255,255,0.08) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.08) 1px, transparent 1px);"></div>
+    <div class="pane coarse" style="background-image: linear-gradient(to right, rgba(255,255,255,0.08) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.08) 1px, transparent 1px);"></div>
+  </div>
+</body></html>"#;
+        let (ds_out, ds_res) =
+            process_source(diff_size_inline_html, "diff-size-inline.html", "html", Some(&grid_only));
+        assert!(
+            !ds_res.changed,
+            "switched panes with same inline gradient but different stylesheet background-size must stay protected: {ds_out}"
+        );
+
+        // (h) Static scope inside `:is(.modal[data-ready]) .pane` must be preserved so
+        //     unrelated `.pane` siblings outside `.modal` are still stripped.
+        let is_modal_scope_html = r#"<!doctype html><html><head><style>
+body { background: #090d16; }
+:is(.modal[data-ready]) .pane { display: none; }
+:is(.modal[data-ready]) .pane.active { display: block; }
+.hero-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+</style></head><body>
+  <div class="hero">
+    <div class="pane hero-orb"></div>
+    <div class="pane hero-grid"></div>
+  </div>
+</body></html>"#;
+        let (im_out, im_res) =
+            process_source(is_modal_scope_html, "is-modal-scope.html", "html", Some(&grid_only));
+        assert!(
+            im_res.changed && !im_out.contains("linear-gradient"),
+            ":is(.modal[data-ready]) .pane must preserve .modal scope and still strip siblings outside .modal: {im_out}"
+        );
+
+        // (i) Quoted commas inside attribute selectors (e.g. `:is(.host[data-tags="a,b"]) .pane`)
+        //     must not split branches and must keep switched layers inside `.host` protected.
+        let quoted_comma_html = r#"<!doctype html><html><head><style>
+body { background: #090d16; }
+:is(.host[data-tags="a,b"]) .pane { display: none; }
+:is(.host[data-tags="a,b"]) .pane.active { display: block; }
+.opt-lines {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+</style></head><body>
+  <div class="host">
+    <div class="pane opt-solid active"></div>
+    <div class="pane opt-lines"></div>
+  </div>
+</body></html>"#;
+        let (qc_out, qc_res) =
+            process_source(quoted_comma_html, "quoted-comma.html", "html", Some(&grid_only));
+        assert!(
+            !qc_res.changed,
+            "quoted commas inside :is(.host[data-tags=\"a,b\"]) must keep switched layer protected: {qc_out}"
+        );
+    }
+
+    #[test]
+    fn glow_only_whole_element_removal_cleans_rule_media_keyframes_and_dom() {
+        let glow_and_radial: HashSet<String> = [
+            "dark-glow".to_string(),
+            "radial-halo".to_string(),
+            "radial-spotlight-glow".to_string(),
+        ]
+        .into_iter()
+        .collect();
+
+        // 1. Full 5-`@media` Hero.module.css reproduction in single-file HTML:
+        //    base `.glowEffect`, `@keyframes pulse`, `.glowEffect` in all 5 `@media` blocks,
+        //    and `<div class="glowEffect"></div>` are all cleanly removed while `.logoWrapper`
+        //    survives in all 5 `@media` blocks.
+        let five_media_css = r#"body { background: #090d16; color: #f8fafc; }
+.logoWrapper { position: relative; width: 400px; height: 400px; }
+.glowEffect {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 400px;
+  height: 400px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(91, 104, 223, 0.4) 0%, rgba(0, 246, 255, 0.2) 50%, transparent 70%);
+  filter: blur(30px);
+  z-index: -1;
+  animation: pulse 6s infinite ease-in-out;
+  box-shadow: 0 0 80px rgba(91, 104, 223, 0.5);
+}
+@keyframes pulse {
+  0%, 100% { transform: translate(-50%, -50%) scale(1); opacity: 0.7; }
+  50% { transform: translate(-50%, -50%) scale(1.2); opacity: 0.4; }
+}
+@media (max-width: 1200px) {
+  .logoWrapper,
+  .glowEffect {
+    width: 350px;
+    height: 350px;
+  }
+}
+@media (max-width: 992px) {
+  .logoWrapper,
+  .glowEffect {
+    width: 300px;
+    height: 300px;
+  }
+}
+@media (max-width: 576px) {
+  .logoWrapper,
+  .glowEffect {
+    width: 250px;
+    height: 250px;
+  }
+}
+@media (max-width: 480px) {
+  .logoWrapper,
+  .glowEffect {
+    width: 220px;
+    height: 220px;
+  }
+}
+@media (max-width: 380px) {
+  .logoWrapper,
+  .glowEffect {
+    width: 200px;
+    height: 200px;
+  }
+}
+"#;
+        let five_media_html = format!(
+            "<!doctype html><html><head><style>\n{five_media_css}</style></head><body>\n  <div class=\"imageContent\">\n    <div class=\"logoWrapper\"><span>Logo</span></div>\n    <div class=\"glowEffect\"></div>\n  </div>\n</body></html>"
+        );
+        let (out1, res1) =
+            process_source(&five_media_html, "hero-5media.html", "html", Some(&glow_and_radial));
+        assert!(res1.changed, "5-media glowEffect must be removed whole");
+        assert!(
+            !out1.contains("glowEffect"),
+            "every trace of .glowEffect (rule, 5 @media selectors, and div) must be gone: {out1}"
+        );
+        assert!(
+            !out1.contains("@keyframes pulse"),
+            "orphaned @keyframes pulse must be deleted: {out1}"
+        );
+        for sz in ["350px", "300px", "250px", "220px", "200px"] {
+            assert!(
+                out1.contains(&format!("  .logoWrapper {{\n    width: {sz};")),
+                "expected clean surviving .logoWrapper rule at {sz}: {out1}"
+            );
+        }
+
+        // 2. Cross-file linked `.css` + `index.html`: removes base rule, all 5 `@media` selectors,
+        //    `@keyframes pulse` in `hero.css` AND deletes `<div class="glowEffect"></div>` in `index.html`.
+        let dir = std::env::temp_dir().join(format!("distill-glow-whole-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::create_dir_all(&dir);
+        let css_path = dir.join("hero.css");
+        let html_path = dir.join("index.html");
+        std::fs::write(&css_path, five_media_css).unwrap();
+        std::fs::write(
+            &html_path,
+            "<!doctype html><html><head><link rel=\"stylesheet\" href=\"hero.css\"></head><body>\n  <div class=\"imageContent\">\n    <div class=\"logoWrapper\"><span>Logo</span></div>\n    <div class=\"glowEffect\"></div>\n  </div>\n</body></html>\n",
+        )
+        .unwrap();
+        let outcome = execute(&DistillOptions {
+            paths: vec![dir.clone()],
+            write: true,
+            rules: Some(glow_and_radial.clone()),
+            json: false,
+            ..Default::default()
+        })
+        .unwrap();
+        assert!(outcome.summary.total_edits > 0, "expected cross-file glow-orb edits");
+        let new_css = std::fs::read_to_string(&css_path).unwrap();
+        let new_html = std::fs::read_to_string(&html_path).unwrap();
+        assert!(
+            !new_css.contains("glowEffect") && !new_css.contains("@keyframes pulse"),
+            "linked hero.css must remove .glowEffect, 5 @media selectors, and @keyframes pulse: {new_css}"
+        );
+        assert!(
+            !new_html.contains("glowEffect"),
+            "referencing index.html must delete <div class=\"glowEffect\"></div>: {new_html}"
+        );
+        assert!(
+            new_html.contains("logoWrapper") && new_css.contains(".logoWrapper"),
+            "surviving .logoWrapper markup and rules must remain intact"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // 3. Dedicated single-selector `@media` rule + leading/middle/single-line comma selectors:
+        let multi_pos_html = r#"<!doctype html><html><head><style>
+body { background: #090d16; }
+.orb {
+  position: absolute;
+  width: 300px;
+  height: 300px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(91, 104, 223, 0.4), transparent 70%);
+  filter: blur(24px);
+}
+@media (max-width: 900px) {
+  .orb {
+    width: 180px;
+    height: 180px;
+  }
+}
+@media (max-width: 600px) {
+  .orb, .card {
+    opacity: 0.8;
+  }
+  .a,
+  .orb,
+  .b {
+    transform: scale(0.9);
+  }
+}
+</style></head><body><div class="orb"></div><div class="card">hi</div><div class="a">a</div><div class="b">b</div></body></html>"#;
+        let (out3, res3) =
+            process_source(multi_pos_html, "orb-multi.html", "html", Some(&glow_and_radial));
+        assert!(res3.changed && !out3.contains(".orb") && !out3.contains("class=\"orb\""), "orb must be fully removed: {out3}");
+        assert!(!out3.contains("@media (max-width: 900px)"), "emptied @media (max-width: 900px) must collapse: {out3}");
+        assert!(out3.contains("  .card {\n    opacity: 0.8;"), "leading comma trim must leave .card cleanly: {out3}");
+        assert!(out3.contains("  .a,\n  .b {\n    transform: scale(0.9);"), "middle comma trim must leave .a, .b cleanly: {out3}");
+
+        // 4. Refusal / safety guards — MUST STILL SKIP cleanly (zero ghosts):
+        // (a) Functional `id` attribute on DOM element.
+        let id_orb = five_media_html.replace(
+            "<div class=\"glowEffect\"></div>",
+            "<div id=\"hero-glow\" class=\"glowEffect\"></div>",
+        );
+        let (_, r_id) = process_source(&id_orb, "orb-id.html", "html", Some(&glow_and_radial));
+        assert!(!r_id.changed, "orb with functional id attribute must skip whole-element removal");
+
+        // (b) Non-utility extra class on DOM element (e.g. `bgElement` + `parallax`).
+        let extra_cls_orb = five_media_html.replace(
+            "<div class=\"glowEffect\"></div>",
+            "<div class=\"bgElement glowEffect parallax\"></div>",
+        );
+        let (_, r_cls) =
+            process_source(&extra_cls_orb, "orb-extra-cls.html", "html", Some(&glow_and_radial));
+        assert!(!r_cls.changed, "orb with non-utility extra class must skip whole-element removal");
+
+        // (c) Inline `<script>` referencing class name.
+        let script_orb = five_media_html.replace(
+            "</body>",
+            "<script>document.querySelector('.glowEffect').style.opacity = '0.5';</script></body>",
+        );
+        let (_, r_js) =
+            process_source(&script_orb, "orb-script.html", "html", Some(&glow_and_radial));
+        assert!(!r_js.changed, "orb referenced in <script> must skip whole-element removal");
+
+        // (d) Sibling combinator rule `.glowEffect + .title` (deleting div would break layout!).
+        let comb_orb = five_media_html.replace(
+            "@media (max-width: 380px)",
+            ".glowEffect + .logoWrapper { margin-top: 2rem; }\n@media (max-width: 380px)",
+        );
+        let (_, r_comb) =
+            process_source(&comb_orb, "orb-comb.html", "html", Some(&glow_and_radial));
+        assert!(!r_comb.changed, "orb used in sibling combinator rule must skip whole-element removal");
+
+        // (e) Non-glow paint in sibling `@media` rule (`border: 1px solid #ccc`).
+        let paint_orb = five_media_html.replace(
+            "@media (max-width: 380px)",
+            "@media (prefers-color-scheme: light) { .glowEffect { border: 1px solid #ccc; } }\n@media (max-width: 380px)",
+        );
+        let (_, r_paint) =
+            process_source(&paint_orb, "orb-paint.html", "html", Some(&glow_and_radial));
+        assert!(!r_paint.changed, "orb with non-glow paint in sibling rule must skip whole-element removal");
+
+        // (f) Another linked stylesheet also references `.glowEffect`.
+        let dir2 = std::env::temp_dir().join(format!("distill-glow-other-css-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir2);
+        let _ = std::fs::create_dir_all(&dir2);
+        std::fs::write(dir2.join("hero.css"), five_media_css).unwrap();
+        std::fs::write(dir2.join("extra.css"), ".glowEffect { opacity: 0.4; }\n").unwrap();
+        std::fs::write(
+            dir2.join("index.html"),
+            "<!doctype html><html><head><link rel=\"stylesheet\" href=\"hero.css\"><link rel=\"stylesheet\" href=\"extra.css\"></head><body><div class=\"logoWrapper\"></div><div class=\"glowEffect\"></div></body></html>\n",
+        )
+        .unwrap();
+        let outcome2 = execute(&DistillOptions {
+            paths: vec![dir2.clone()],
+            write: true,
+            rules: Some(glow_and_radial.clone()),
+            json: false,
+            ..Default::default()
+        })
+        .unwrap();
+        assert_eq!(
+            outcome2.summary.total_edits, 0,
+            "orb referenced in another linked stylesheet must skip whole-element removal"
+        );
+        let _ = std::fs::remove_dir_all(&dir2);
+
+        // (g) Greptile PR #1857 P1: unselected rule in sibling `@media` (`box-shadow` when only
+        //     `radial-spotlight-glow` is selected) must refuse whole-orb removal.
+        let radial_only: HashSet<String> = ["radial-spotlight-glow".to_string()].into_iter().collect();
+        let unselected_shadow_html = r#"<!doctype html><html><head><style>
+body { background: #070b14; }
+.orb {
+  position: absolute;
+  width: 300px;
+  height: 300px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(56, 189, 248, 0.35), transparent 70%);
+  filter: blur(40px);
+}
+@media (max-width: 768px) {
+  .orb {
+    box-shadow: 0 0 60px rgba(56, 189, 248, 0.6);
+  }
+}
+</style></head><body><div class="orb"></div></body></html>"#;
+        let (_, r_unsel) =
+            process_source(unselected_shadow_html, "orb-unsel.html", "html", Some(&radial_only));
+        assert!(
+            !r_unsel.changed,
+            "sibling @media box-shadow must block whole-orb removal when dark-glow is not selected"
+        );
+
+        // (h) Greptile PR #1857 P1: non-removable radial artwork in sibling `@media` (rich opaque
+        //     multi-stop sphere preserved by `check_rule_radial_glow`) must refuse whole-orb removal.
+        let artwork_sibling_html = r#"<!doctype html><html><head><style>
+body { background: #070b14; }
+.orb {
+  position: absolute;
+  width: 300px;
+  height: 300px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(56, 189, 248, 0.35), transparent 70%);
+  filter: blur(40px);
+}
+@media (max-width: 768px) {
+  .orb {
+    background: radial-gradient(circle at 30% 30%, #fde68a 0%, #f59e0b 45%, #78350f 100%);
+  }
+}
+</style></head><body><div class="orb"></div></body></html>"#;
+        let (_, r_art) =
+            process_source(artwork_sibling_html, "orb-art.html", "html", Some(&glow_and_radial));
+        assert!(
+            !r_art.changed,
+            "rich opaque radial-gradient artwork in sibling @media must block whole-orb removal"
+        );
+
+        // (i) Greptile PR #1857 P2: escaped comma in comma-grouped sibling selector (`.card\,wide, .orb`)
+        //     must NOT split on `\,` — surviving selector must remain `.card\,wide`.
+        let escaped_comma_html = r#"<!doctype html><html><head><style>
+body { background: #070b14; }
+.orb {
+  position: absolute;
+  width: 300px;
+  height: 300px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(56, 189, 248, 0.35), transparent 70%);
+  filter: blur(40px);
+}
+@media (max-width: 768px) {
+  .card\,wide, .orb {
+    width: 200px;
+  }
+}
+</style></head><body><div class="card,wide">hi</div><div class="orb"></div></body></html>"#;
+        let (esc_out, r_esc) =
+            process_source(escaped_comma_html, "orb-esc.html", "html", Some(&glow_and_radial));
+        assert!(r_esc.changed, "orb with escaped-comma sibling should still be cleanly removed");
+        assert!(
+            esc_out.contains(".card\\,wide {"),
+            "escaped comma in surviving selector must stay intact without inserting space: {esc_out}"
+        );
+        assert!(
+            !esc_out.contains(".card\\, wide"),
+            "escaped comma must never be split into descendant selector: {esc_out}"
+        );
+
+        // (j) Interactive-state refusal: sibling `:hover`/`:focus`/`:active` rule on the orb
+        //     or an ancestor (like Case 7 `.s404-char-2:hover .s404-zero-glow`) must refuse removal.
+        let hover_orb_html = r#"<!doctype html><html><head><style>
+body { background: #070b14; }
+.stage { position: relative; }
+.zero-glow {
+  position: absolute;
+  width: 240px;
+  height: 240px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(242, 212, 0, 0.6), transparent 75%);
+  filter: blur(28px);
+  pointer-events: none;
+}
+.stage:hover .zero-glow {
+  transform: scale(1.4);
+  opacity: 1;
+}
+</style></head><body><div class="stage"><div class="zero-glow"></div><span>0</span></div></body></html>"#;
+        let (_, r_hover) =
+            process_source(hover_orb_html, "orb-hover.html", "html", Some(&glow_and_radial));
+        assert!(
+            !r_hover.changed,
+            "orb with ancestor :hover interactive sibling rule must refuse whole-element removal"
+        );
+
+        // (k) Interactive-state refusal: script-toggled state class on an ancestor (both when
+        //     initially present in DOM and toggled via `classList.toggle`, and when absent from
+        //     static DOM like `.card.is-dragging .zero-glow` toggled by inline or external JS).
+        let script_state_orb_html = r#"<!doctype html><html><head><style>
+body { background: #070b14; }
+.stage { position: relative; }
+.zero-glow {
+  position: absolute;
+  width: 240px;
+  height: 240px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(242, 212, 0, 0.6), transparent 75%);
+  filter: blur(28px);
+  pointer-events: none;
+}
+.stage.is-active .zero-glow {
+  transform: scale(1.4);
+  opacity: 1;
+}
+</style></head><body><div class="stage is-active"><div class="zero-glow"></div><span>0</span></div><script>document.querySelector('.stage').classList.toggle('is-active');</script></body></html>"#;
+        let (_, r_script_state) = process_source(
+            script_state_orb_html,
+            "orb-script-state.html",
+            "html",
+            Some(&glow_and_radial),
+        );
+        assert!(
+            !r_script_state.changed,
+            "orb with script-toggled ancestor state class must refuse whole-element removal"
+        );
+
+        let dynamic_unmatched_orb_html = r#"<!doctype html><html><head><style>
+body { background: #070b14; }
+.stage { position: relative; }
+.zero-glow {
+  position: absolute;
+  width: 240px;
+  height: 240px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(242, 212, 0, 0.6), transparent 75%);
+  filter: blur(28px);
+  pointer-events: none;
+}
+.stage.is-dragging .zero-glow {
+  transform: scale(1.4);
+  opacity: 1;
+}
+</style></head><body><div class="stage"><div class="zero-glow"></div><span>0</span></div></body></html>"#;
+        let (_, r_dyn) = process_source(
+            dynamic_unmatched_orb_html,
+            "orb-dyn-state.html",
+            "html",
+            Some(&glow_and_radial),
+        );
+        assert!(
+            !r_dyn.changed,
+            "orb with runtime-only ancestor state class (.is-dragging) must refuse whole-element removal"
         );
     }
 }
