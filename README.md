@@ -249,7 +249,7 @@ Thanks to [Namespace](https://namespace.so) for sponsoring Impeccable's CI with 
 
 ## Security
 
-Last audit: 2026-12-02. Tools: 5 scanners run (gitleaks, osv-scanner, trivy, semgrep x3 configs, bandit). Findings: 3 minimatch advisories (GHSA-c859-jr93-m5j4, GHSA-cf2h-pxjq-68xw, GHSA-hqmv-qgp3-jx75); 7 gitleaks hits were false positives (public extension key, test fixtures); 3 semgrep postMessage warnings and 4 bandit LOW items open. Fixes: minimatch override bumped to ^11.0.8; osv-scanner clean afterwards. Not run: mcp-scan, skillspector, Jev, deep-audit, CodeQL (unattended). See SECURITY_REPORT.md.
+Last audit: 2026-12-04. Tools: 10 scanners run (gitleaks, trufflehog, osv-scanner, trivy, semgrep, bandit, skill-audit, mcp-exfil-scan, config-audit, skillspector). Findings: no shipped-dependency CVEs or verified secrets; 10 Dependabot alerts (1 high) in test fixtures; semgrep postMessage warnings, 4 bandit LOW and 52 skillspector pattern matches (14 HIGH, not all individually verified) open; a Codex review found 1 HIGH and 2 MEDIUM issues in upstream release and extension code. Fixes: hono bumped to 4.13.16 in one test fixture. Not run: mcps-audit, mcp-scan, CodeQL, deep-audit. See SECURITY_REPORT.md.
 
 ## License
 
