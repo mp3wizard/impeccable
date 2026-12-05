@@ -249,7 +249,7 @@ Thanks to [Namespace](https://namespace.so) for sponsoring Impeccable's CI with 
 
 ## Security
 
-Last audit: 2026-12-04. Tools: 10 scanners run (gitleaks, trufflehog, osv-scanner, trivy, semgrep, bandit, skill-audit, mcp-exfil-scan, config-audit, skillspector). Findings: no shipped-dependency CVEs or verified secrets; 10 Dependabot alerts (1 high) in test fixtures; semgrep postMessage warnings, 4 bandit LOW and 52 skillspector pattern matches (14 HIGH, not all individually verified) open; a Codex review found 1 HIGH and 2 MEDIUM issues in upstream release and extension code. Fixes: hono bumped to 4.13.16 in one test fixture. Not run: mcps-audit, mcp-scan, CodeQL, deep-audit. See SECURITY_REPORT.md.
+Last audit: 2026-12-05. Tools: 10 scanners run (gitleaks, trufflehog, osv-scanner, trivy, semgrep, bandit, skill-audit, mcp-exfil-scan, config-audit, skillspector). Findings: no lockfile CVEs or verified secrets; 5 Dependabot alerts (1 high) in test fixtures; 4 bandit LOW, 52 skillspector pattern matches (14 HIGH, not individually verified), and 1 HIGH plus 2 MEDIUM issues in upstream release and extension code from the 2026-12-04 review remain open. Fixes: none needed. Not run: mcps-audit, mcp-scan, CodeQL, deep-audit. See SECURITY_REPORT.md.
 
 ## License
 
