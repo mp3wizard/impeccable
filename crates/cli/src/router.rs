@@ -29,7 +29,8 @@ pub fn run(args: &[String], io: &mut Io, pack: InstalledPack) -> i32 {
     if buffers_upload_json(args, io) {
         let (mut capture, cap) = Io::captured("", io.cwd.clone(), io.env.clone());
         std::mem::swap(&mut io.stdout, &mut capture.stdout);
-        let (code, mut urls) = impeccable_account::receipt::capture(|| run_inner(args, io, pack));
+        let mut health_next = None;
+        let (code, mut urls) = impeccable_account::receipt::capture(|| run_inner(args, io, pack, &mut health_next));
         std::mem::swap(&mut io.stdout, &mut capture.stdout);
         let mut next = impeccable_account::receipt::take_next();
         if args.iter().any(|a| matches!(a.as_str(), "--quiet" | "--github")) {
@@ -63,15 +64,19 @@ pub fn run(args: &[String], io: &mut Io, pack: InstalledPack) -> i32 {
                 if value.is_array() { value = serde_json::json!({"findings": value}); }
                 if value.is_object() { value["nextToFix"] = next; }
             }
+            if let Some(next) = health_next {
+                if value.is_array() { value = serde_json::json!({"findings": value}); }
+                if value.is_object() { value["healthNext"] = serde_json::json!(next); }
+            }
             io.out(&format!("{}\n", serde_json::to_string_pretty(&value).unwrap()));
         } else { io.out(&String::from_utf8_lossy(&out)); }
         return code;
     }
-    run_inner(args, io, pack)
+    run_inner(args, io, pack, &mut None)
 }
 
 
-fn run_inner(args: &[String], io: &mut Io, pack: InstalledPack) -> i32 {
+fn run_inner(args: &[String], io: &mut Io, pack: InstalledPack, health_next: &mut Option<Vec<serde_json::Value>>) -> i32 {
     pack.install();
     let html = impeccable_html::StaticHtmlEngine {
         static_rule_pack: pack.static_rule_pack,
@@ -82,7 +87,7 @@ fn run_inner(args: &[String], io: &mut Io, pack: InstalledPack) -> i32 {
     };
     // cli/bin/cli.js dispatch: help / version / detect / ignores / skills verbs
     let Some(verb) = args.first().map(String::as_str) else {
-        io.out(impeccable_detect::ROOT_USAGE);
+        io.out(&root_usage(io));
         return 0;
     };
     let rest = &args[1..];
@@ -130,7 +135,7 @@ fn run_inner(args: &[String], io: &mut Io, pack: InstalledPack) -> i32 {
     }
     match verb {
         "--help" | "-h" => {
-            io.out(impeccable_detect::ROOT_USAGE);
+            io.out(&root_usage(io));
             0
         }
         "--version" | "-v" => {
@@ -152,7 +157,7 @@ fn run_inner(args: &[String], io: &mut Io, pack: InstalledPack) -> i32 {
             0
         }
         "motion-capture" => impeccable_browser::motion::run(rest, io),
-        "detect" => detect(rest, io, &engines, pack.rule_pack),
+        "detect" => detect(rest, io, &engines, pack.rule_pack, health_next),
         "foundations" => crate::foundations::run(rest, io, &engines, pack.rule_pack),
         "ignores" | "ignore" => impeccable_detect::run_ignores(rest, io),
         // Account sign-in. These never dispatch to the Pro engine.
@@ -190,6 +195,8 @@ fn run_inner(args: &[String], io: &mut Io, pack: InstalledPack) -> i32 {
             // Help exits 0 too; only a finished sign-in earns the follow-ups.
             if code == 0 && !help {
                 crate::setup_report::schedule(io);
+                // Impeccable's tools for every coding agent here, as install's sign-in adds them.
+                crate::install_sign_in::add_mcp(io);
                 scan_after_login(io, &engines, pack.rule_pack);
                 crate::loop_install::after_login(io);
                 sign_in_summary(io);
@@ -234,7 +241,11 @@ fn run_inner(args: &[String], io: &mut Io, pack: InstalledPack) -> i32 {
             code
         }
         "loop" => crate::loop_install::run(rest, io),
+        "designer" => crate::designer::run(rest, io),
         "switches" => crate::agent_block::run(rest, io),
+        // Hidden: the harness catalog Pristine mirrors (REN-3043).
+        "harnesses" => crate::harness_catalog::run(rest, io),
+        "agent-lines" => crate::agent_lines::run(rest, io),
         "switches-refresh" => crate::switch_sync::run_refresh(rest, io),
         "walkthrough" => crate::walkthrough::run(rest, io),
         // The one MCP server an agent runs, over stdio (REN-2053). Never schedules a report: it serves for the agent's whole session.
@@ -262,16 +273,8 @@ fn run_inner(args: &[String], io: &mut Io, pack: InstalledPack) -> i32 {
         }
         "help" | "link" | "check" => impeccable_skills::run(args, io),
         // skill scripts
-        "context" => {
-            let code = impeccable_hook::run_context(rest, io);
-            // init's sign-in line reads this, so a signed-out first run costs the agent no
-            // extra call. The stored state only: a context run never meets a Keychain prompt.
-            // Printed only while the service offers sign-in, so nothing invites it before launch.
-            if code == 0 && !rest.iter().any(|a| a == "-h" || a == "--help") && impeccable_account::sign_in_offered_at_boot(io) {
-                io.out(if impeccable_account::sign_in_recorded(io) { "ACCOUNT: signed in\n" } else { "ACCOUNT: not signed in\n" });
-            }
-            code
-        }
+        // No ACCOUNT line: Free needs no account, so the skill never sends anyone to sign in (REN-3034).
+        "context" => impeccable_hook::run_context(rest, io),
         "pin" => impeccable_context::run_pin(rest, io),
         "detect-csp" => impeccable_context::run_detect_csp(rest, io),
         "palette" => impeccable_context::run_palette(rest, io),
@@ -366,7 +369,9 @@ fn run_inner(args: &[String], io: &mut Io, pack: InstalledPack) -> i32 {
                 }
             }
         }
-        "hook" => impeccable_hook::run_hook_with_pack(rest, io, engines.html, pack.rule_pack),
+        "hook" => impeccable_hook::run_hook_with_session_lines(io, engines.html, pack.rule_pack, &mut |io| {
+            crate::agent_lines::for_session(io);
+        }),
         "hook-before-edit" => {
             impeccable_hook::run_hook_before_edit_with_pack(rest, io, engines.html, pack.rule_pack)
         }
@@ -398,7 +403,7 @@ fn run_inner(args: &[String], io: &mut Io, pack: InstalledPack) -> i32 {
         // `npx impeccable src/` shorthand: a path-shaped, flag, URL, or existing
         // first arg is a detect target (cli.js looksLikeDetectTarget).
         v if impeccable_detect::looks_like_detect_target(v, &io.cwd.to_string_lossy()) => {
-            detect(args, io, &engines, pack.rule_pack)
+            detect(args, io, &engines, pack.rule_pack, health_next)
         }
         "init" => {
             io.err(impeccable_detect::INIT_MESSAGE);
@@ -414,13 +419,14 @@ fn run_inner(args: &[String], io: &mut Io, pack: InstalledPack) -> i32 {
 }
 
 /// `detect`, then design health's upload of a full scan once the output is
-/// out (`impeccable_account::health`: it never changes the output or the
-/// exit code). Hook scans don't come through here.
+/// out. The sync result adds healthNext to JSON; the exit code is unchanged.
+/// Hook scans don't come through here.
 fn detect(
     args: &[String],
     io: &mut Io,
     engines: &impeccable_detect::Engines,
     rule_pack: Option<&'static dyn impeccable_core::rule_pack::RulePack>,
+    health_next: &mut Option<Vec<serde_json::Value>>,
 ) -> i32 {
     use std::io::Write;
     let wants_help = args.iter().any(|a| a == "--help");
@@ -469,7 +475,7 @@ fn detect(
         let quiet = args
             .iter()
             .any(|a| matches!(a.as_str(), "--quiet" | "--json" | "-json" | "--github"));
-        impeccable_account::health::after_scan(io, &scan, quiet);
+        *health_next = impeccable_account::health::after_scan(io, &scan, quiet).health_next;
     }
     code
 }
@@ -731,7 +737,10 @@ const KNOWN_VERBS: &[&str] = &[
     "sign-in-offer-refresh",
     "agents",
     "loop",
+    "designer",
     "switches",
+    "harnesses",
+    "agent-lines",
     "switches-refresh",
     "walkthrough",
     "mcp",
@@ -968,4 +977,27 @@ mod receipt_tests {
         assert_eq!(fake.hits("/cli/v1/critiques"), before + 2);
         std::fs::remove_dir_all(root).unwrap();
     }
+}
+
+/// The commands `--help` lists only once sign-in is open: each is Pro (or Pro and Team), and says so
+/// there. `login` is one of them: there is no free account (REN-3034).
+/// Before launch nothing may reveal Pro, and an unlabelled Pro row would read as Free, so they
+/// stay out of the list (the verbs still run when typed).
+const PRO_ROWS: &[&str] = &["login", "taste", "walkthrough", "loop", "world", "health", "foundations", "journeys"];
+
+/// `impeccable --help`: the whole list once sign-in is open (the boot cache only, no network;
+/// missing or stale is closed), else without the Pro rows.
+fn root_usage(io: &Io) -> String {
+    help_for(impeccable_account::sign_in_offered_cached(io))
+}
+
+fn help_for(open: bool) -> String {
+    if open {
+        return impeccable_detect::ROOT_USAGE.to_string();
+    }
+    impeccable_detect::ROOT_USAGE
+        .lines()
+        .filter(|l| !PRO_ROWS.iter().any(|v| l.strip_prefix("  ").and_then(|r| r.split_whitespace().next()) == Some(*v)))
+        .map(|l| format!("{l}\n"))
+        .collect()
 }
