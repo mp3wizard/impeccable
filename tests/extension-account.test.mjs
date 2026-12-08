@@ -14,7 +14,7 @@ const META = {
   token_endpoint: `${ISSUER}/oauth/token`,
   revocation_endpoint: `${ISSUER}/oauth/revoke`,
   // A server that offers sign-in, as staging does; the off and missing cases are tested on their own.
-  impeccable_sign_in_offered: true,
+  impeccable_sign_in_open: true,
 };
 const json = (status, body) => ({ status, ok: status >= 200 && status < 300, json: async () => body });
 
@@ -87,7 +87,8 @@ describe('account sign-in flow', () => {
 // `use` is the one in use, which a test may change mid-way.
 const LOCAL = 'http://api.localhost:8787';
 const metaOf = (at) => ({ ...META, issuer: at, authorization_endpoint: `${at.replace('api.', 'app.')}/app/oauth/authorize`, token_endpoint: `${at}/oauth/token`, revocation_endpoint: `${at}/oauth/revoke` });
-// `offered`: the server's `impeccable_sign_in_offered`, or 'missing' to leave the field out; `stalls`: its metadata
+// `offered`: the server's `impeccable_sign_in_open`, 'missing' to leave the field out, or 'retired' for only the CLIs'
+// install pitch (`impeccable_sign_in_offered: true`, REN-3177); `stalls`: its metadata
 // never answers.
 function harness({ grant = null, me = 401, offered = true, stalls = false, launched, issuers = [ISSUER], gated = true, codeRefused = false, scopes } = {}) {
   const sent = [];
@@ -104,8 +105,8 @@ function harness({ grant = null, me = 401, offered = true, stalls = false, launc
   let liveAsked = 0;
   const server = {};
   for (const at of issuers) {
-    const { impeccable_sign_in_offered: _, ...rest } = metaOf(at);
-    const meta = { ...(offered === 'missing' ? rest : { ...rest, impeccable_sign_in_offered: offered }), ...(scopes ? { scopes_supported: scopes } : {}) };
+    const { impeccable_sign_in_open: _, ...rest } = metaOf(at);
+    const meta = { ...(offered === 'retired' ? { ...rest, impeccable_sign_in_offered: true } : offered === 'missing' ? rest : { ...rest, impeccable_sign_in_open: offered }), ...(scopes ? { scopes_supported: scopes } : {}) };
     const issue = () => { issued += 1; live.add(`refresh-${at}-${issued}`); return json(200, { token_type: 'Bearer', access_token: `access-${at}-${issued}`, refresh_token: `refresh-${at}-${issued}`, expires_in: 900 }); };
     Object.assign(server, {
       [`${at}/.well-known/oauth-authorization-server`]: () => (stalls ? new Promise(() => {}) : json(200, meta)),
@@ -165,24 +166,27 @@ const fakeIndexedDB = (records, disk = {}) => {
 
 describe('account session', () => {
   // Sign-in is offered only when the door takes sign-ins (a 401 with no token) and the server says it is offering it:
-  // before launch, a missing field or any error reads as off, so nothing published invites anyone to sign in.
+  // before launch, a missing field or any other answer reads as off, so nothing published invites anyone to sign in.
+  // No answer is not known (null), never yes: the caller asks again.
   for (const [label, answer, offered, available] of [
     ['a 401 and the offer on', 401, true, true],
     ['a 401 with the offer off', 401, false, false],
     ['a 401 and no word on the offer', 401, 'missing', false],
+    ['a 401 and only the CLIs\' install pitch on', 401, 'retired', false],
     ['a 404 with the offer on', 404, true, false],
-    ['no answer', null, true, false],
+    ['a 503 with the offer on', 503, true, null],
+    ['no answer', null, true, null],
   ]) {
-    it(`takes ${label} as sign-in ${available ? 'on offer' : 'off'}`, async () => {
+    it(`takes ${label} as sign-in ${available ? 'on offer' : available === false ? 'off' : 'not known'}`, async () => {
       const { session, sent } = harness({ me: answer ?? 404, offered });
       if (answer === null) sent.push = () => { throw new TypeError('offline'); };
       assert.equal(await session.available(), available);
     });
   }
 
-  // A server that never says whether it offers sign-in reads as no once the deadline passes, so the panel leaves
-  // loading for Scan rather than waiting on it.
-  it('takes metadata that never answers as sign-in off, at the deadline', async (t) => {
+  // A server that never says whether it offers sign-in reads as not known once the deadline passes, so the panel leaves
+  // loading for Scan rather than waiting on it, and asks again.
+  it('takes metadata that never answers as sign-in not known, at the deadline', async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const { session } = harness({ stalls: true });
     let answer;
@@ -190,7 +194,7 @@ describe('account session', () => {
     for (let i = 0; i < 5; i += 1) await Promise.resolve();
     t.mock.timers.tick(OFFER_DEADLINE_MS);
     await asked;
-    assert.equal(answer, false);
+    assert.equal(answer, null);
   });
 
   // Catches a write said saved before its transaction committed: a rotated refresh token, or a sign-out, lost to an abort.
@@ -461,7 +465,21 @@ describe('account worker', () => {
       const answer = await ask({ account: 'status' }, sender);
       assert.equal(answer.ok, true);
       assert.equal(answer.available, false);
+      assert.equal(answer.undecided, undefined, 'a 404 is the server saying no');
     }
+  });
+
+  // Catches a cold server read as sign-in off for good: after a reload the first status came before the server
+  // answered, and the panel kept Scan alone, with no Sign in with Pro.
+  it('tells the panel sign-in is not known yet when the server is not heard, and on offer once it answers', async () => {
+    await loaded;
+    globalThis.fetch = async () => { throw new TypeError('network'); };
+    const cold = await ask({ account: 'status' }, fromPanel);
+    assert.deepEqual([cold.ok, cold.available, cold.undecided], [true, false, true]);
+    const meta = `${ISSUER}/.well-known/oauth-authorization-server`;
+    globalThis.fetch = async (url) => (String(url).endsWith('/me?probe=1') ? json(401, {}) : String(url) === meta ? json(200, META) : json(404, {}));
+    const warm = await ask({ account: 'status' }, fromPanel);
+    assert.deepEqual([warm.available, warm.undecided], [true, undefined], 'the failed read was not kept');
   });
 
   const fromPopup = { id: 'ext', url: 'chrome-extension://ext/popup/popup.html' };

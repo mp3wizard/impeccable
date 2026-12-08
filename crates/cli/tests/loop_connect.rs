@@ -10,7 +10,7 @@ use std::process::{Command, Output, Stdio};
 
 /// The account service every entry pins when nothing names another.
 const ACCOUNT: &str = "https://api.impeccable.style";
-const INSTRUCTION: &str = "Ask the person through Loop: loop.post (Impeccable) for decisions, approvals and steps only they can do, not chat or a question tool.";
+const INSTRUCTION: &str = "Ask the person through Loop: loop.post (Impeccable) for decisions, approvals and steps only they can do, not chat or a question tool. If you start a dev server for a local site the person wants to iterate on, run impeccable designer, or better, have a dedicated sub-agent run it and take their design requests through Loop.";
 
 struct Box {
     root: PathBuf,
@@ -43,7 +43,7 @@ impl Box {
         );
         // The connection kept for the harnesses Loop isn't offered in yet (REN-3045) stays under test: these tests
         // see them as before, and the ones about full or nothing take this out.
-        env.insert("IMPECCABLE_TEST_LOOP_AS_BEFORE".into(), "cursor,copilot,opencode,antigravity".into());
+        env.insert("IMPECCABLE_TEST_LOOP_AS_BEFORE".into(), "cursor,copilot,opencode".into());
         // This Mac's own Antigravity app stays out of every test that doesn't ask for it.
         env.insert("IMPECCABLE_ANTIGRAVITY_BIN".into(), root.join("no-antigravity").display().to_string());
         // Fakes in the image of the real CLIs: Claude 2.1.x prints text on `get` and takes no
@@ -852,7 +852,8 @@ fn a_relative_config_folder_connects_that_account_not_the_default() {
 fn sessions_learn_loop_will_wake_them_only_from_a_loop_that_can_say_so() {
     // Catches: agents polling for answers because nothing told them Loop wakes them, and,
     // the other way, a context hook pointed at Loop 0.1.0, whose helper lacks it.
-    for (version, wanted) in [("0.1.0", false), ("0.1.1", true), ("0.1.2", true)] {
+    // Codex needs 0.1.4 to be connected at all (its Stop hold); below that only Claude Code gets the hook.
+    for (version, wanted) in [("0.1.0", false), ("0.1.1", true), ("0.1.2", true), ("0.1.4", true)] {
         let b = Box::new(&format!("context-{version}"));
         b.install_loop_version(version);
         let out = b.run(&["loop", "connect"]);
@@ -872,7 +873,7 @@ fn sessions_learn_loop_will_wake_them_only_from_a_loop_that_can_say_so() {
         let codex = fs::read_to_string(b.home().join(".codex/hooks.json")).unwrap_or_default();
         assert_eq!(
             codex.contains(" codex context"),
-            wanted,
+            wanted && version == "0.1.4",
             "{version}: {codex}"
         );
         // Disconnect takes it away again.
@@ -886,8 +887,8 @@ fn sessions_learn_loop_will_wake_them_only_from_a_loop_that_can_say_so() {
 fn prompts_reach_loop_for_pair_only_from_a_loop_that_reads_them() {
     // Catches (REN-2485): Pair needs to know when the person last prompted each session; the
     // prompt-submit hook goes in for Claude Code, Codex and Cursor only with a Loop whose helper reads it,
-    // and disconnect takes it out again.
-    for (version, wanted) in [("0.2.2", false), ("0.2.3", true)] {
+    // and disconnect takes it out again. Cursor's needs the Loop that wakes it too (0.2.6, REN-2916): full or nothing.
+    for (version, wanted) in [("0.2.2", false), ("0.2.6", true)] {
         let b = cursor_box(&format!("presence-{version}"));
         b.install_loop_version(version);
         fs::create_dir_all(b.home().join(".cursor")).unwrap();
@@ -921,8 +922,11 @@ fn codex_waits_for_an_answer_at_the_end_of_a_turn_only_with_a_loop_that_can_hold
         b.install_loop_version(version);
         let out = b.run(&["loop", "connect"]);
         assert!(out.status.success(), "{}", text(&out));
-        let codex: serde_json::Value =
-            serde_json::from_str(&fs::read_to_string(b.home().join(".codex/hooks.json")).unwrap()).unwrap();
+        // Below 0.1.4 Codex gets nothing at all (no hook file): Loop can't wake it there.
+        let codex: serde_json::Value = serde_json::from_str(
+            &fs::read_to_string(b.home().join(".codex/hooks.json")).unwrap_or_else(|_| "{}".into()),
+        )
+        .unwrap();
         let stop = codex["hooks"]["Stop"].as_array().cloned().unwrap_or_default();
         let held: Vec<&serde_json::Value> = stop
             .iter()
@@ -951,8 +955,9 @@ fn loop_commands(b: &Box) -> Vec<String> {
     [".claude/settings.json", ".codex/hooks.json"]
         .iter()
         .flat_map(|f| {
+            // An agent a too-old Loop can't wake gets nothing written, so it may have no hook file.
             let v: serde_json::Value =
-                serde_json::from_str(&fs::read_to_string(b.home().join(f)).unwrap()).unwrap();
+                serde_json::from_str(&fs::read_to_string(b.home().join(f)).unwrap_or_else(|_| "{\"hooks\":{}}".into())).unwrap();
             v["hooks"]
                 .as_object()
                 .unwrap()
@@ -981,7 +986,7 @@ fn hooks_never_run_a_loop_macos_blocks_and_status_says_so() {
     // quiet for a Loop the person approved (the flag stays, with 0x40 set); and status
     // not saying Loop is blocked.
     let b = Box::new("blocked");
-    b.install_loop_version("0.1.3");
+    b.install_loop_version("0.1.4");
     let helper = b
         .home()
         .join("Applications/Impeccable Loop.app/Contents/MacOS/loop-hook");
@@ -1039,7 +1044,8 @@ fn connect_over_an_older_loops_hooks_replaces_them() {
             .as_array()
             .unwrap()
             .iter()
-            .all(|a| a["detected"] != true || a["hooks"] == true),
+            // Codex needs 0.1.4, so on 0.1.3 it's waiting on an update, with nothing written.
+            .all(|a| a["detected"] != true || !a["update"].is_null() || a["hooks"] == true),
         "{v}"
     );
     assert!(b.run(&["loop", "disconnect"]).status.success());
@@ -1220,10 +1226,10 @@ fn status_tells_the_truth_after_things_change_by_hand() {
 
 #[test]
 fn json_stays_one_object_when_codex_talks_and_one_agent_keeps_its_next_steps() {
-    // Catches: `codex mcp add` printing into the JSON Loop reads, and `--agent` in text
-    // mode dropping the sign-in and follow-up lines.
+    // Catches: `codex mcp add` printing into the JSON Loop reads, or into connect's own lines on
+    // stderr (Paul's walk, REN-3139), and `--agent` in text mode dropping the sign-in and follow-up lines.
     let b = Box::new("json-clean");
-    b.install_loop_version("0.1.1");
+    b.install_loop_version("0.1.4");
     script(
         &b.root.join("bin/codex"),
         r#"#!/bin/sh
@@ -1238,7 +1244,7 @@ exit 0
     let v: serde_json::Value = serde_json::from_slice(&out.stdout)
         .unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&out.stdout)));
     assert_eq!(v["ok"], true, "{v}");
-    assert!(String::from_utf8_lossy(&out.stderr).contains("Added global MCP server"));
+    assert!(!String::from_utf8_lossy(&out.stderr).contains("Added global MCP server"));
     let said = text(&b.run(&["loop", "connect", "--agent", "claude"]));
     assert!(
         said.contains("Claude Code: connected.")
@@ -1253,7 +1259,7 @@ fn codex_gets_the_loop_line_in_the_override_file_it_reads() {
     // Catches: Codex reads AGENTS.override.md instead of AGENTS.md, so a line written to
     // AGENTS.md never reached it while connect and status both said all was well.
     let b = Box::new("codex-override");
-    b.install_loop_version("0.1.1");
+    b.install_loop_version("0.1.4");
     fs::create_dir_all(b.home().join(".codex")).unwrap();
     let over = b.home().join(".codex/AGENTS.override.md");
     fs::write(&over, "Local rules.\n").unwrap();
@@ -1670,12 +1676,51 @@ printf '%s\n' "$*" >> "$HOME/cursor-calls"
     b
 }
 
+// Catches (Paul, 4 Dec: "Pull Loop from them until they can be woken"; impeccable-lead and Greptile on #1952): a
+// Cursor on a Loop too old to wake it given an MCP entry, Loop's record and line, so its agent posts cards whose
+// answers never reach it. Nothing is written; connect says to update Loop and fails.
+#[test]
+fn cursor_on_a_loop_too_old_to_wake_it_connects_nothing() {
+    let b = cursor_box("cursor-old-loop");
+    b.install_loop_version("0.2.5");
+    let root = b.home().join(".cursor");
+    fs::create_dir_all(&root).unwrap();
+    let out = b.run(&["loop", "connect", "--agent", "cursor", "--no-taste"]);
+    assert!(!out.status.success(), "{}", text(&out));
+    assert!(text(&out).contains("Cursor: not connected. Update Loop to use it with Cursor: impeccable loop update"), "{}", text(&out));
+    for file in ["mcp.json", "hooks.json", "cli-config.json", "rules/impeccable.mdc"] {
+        assert!(!root.join(file).exists(), "{file} was written");
+    }
+    assert!(!b.support().join("cursor-install.json").exists());
+    // Cursor the only agent: connect says why nothing connected, not "No coding agent found" (Greptile on #1952).
+    let mut solo = cursor_box("cursor-old-loop-alone");
+    solo.install_loop_version("0.2.5");
+    fs::remove_dir_all(solo.home().join(".claude")).unwrap();
+    fs::remove_dir_all(solo.home().join(".codex")).unwrap();
+    // Their stand-in executables would still find them (Greptile on #1952): take those away too.
+    fs::remove_file(solo.root.join("bin/claude")).unwrap();
+    fs::remove_file(solo.root.join("bin/codex")).unwrap();
+    solo.env.insert("IMPECCABLE_CLAUDE_BIN".into(), solo.root.join("no-claude").display().to_string());
+    solo.env.insert("IMPECCABLE_CODEX_BIN".into(), solo.root.join("no-codex").display().to_string());
+    fs::create_dir_all(solo.home().join(".cursor")).unwrap();
+    let alone = solo.run(&["loop", "connect", "--no-taste"]);
+    // Only Cursor was found: no other agent was tried.
+    assert!(text(&alone).contains("Claude Code: not found, skipped.") && text(&alone).contains("Codex: not found, skipped."), "{}", text(&alone));
+    assert!(!alone.status.success(), "{}", text(&alone));
+    assert!(text(&alone).contains("Cursor: not connected. Update Loop to use it with Cursor"), "{}", text(&alone));
+    assert!(!text(&alone).contains("No coding agent found"), "{}", text(&alone));
+    // Among every agent it's said, and the others still connect.
+    let all = b.run(&["loop", "connect", "--no-taste"]);
+    assert!(all.status.success(), "{}", text(&all));
+    assert!(text(&all).contains("Cursor: not connected. Update Loop to use it with Cursor"), "{}", text(&all));
+    assert!(!root.join("mcp.json").exists());
+}
+
 #[test]
 fn cursor_connect_roundtrip_merges_and_gates_hooks() {
-    for (name, version, wake) in [
-        ("cursor-new", "0.2.0", true),
-        ("cursor-old", "0.1.4", false),
-    ] {
+    // 0.2.6 is the first Loop whose wake for Cursor has been walked (REN-2916); on 0.2.5 nothing is written
+    // (cursor_on_a_loop_too_old_to_wake_it_connects_nothing).
+    for (name, version, wake) in [("cursor-new", "0.2.6", true)] {
         let b = cursor_box(name);
         b.install_loop_version(version);
         let root = b.home().join(".cursor");
@@ -1720,11 +1765,13 @@ fn cursor_connect_roundtrip_merges_and_gates_hooks() {
         let hooks = read("hooks.json");
         if wake {
             let h = &hooks["hooks"];
-            assert_eq!(h.as_object().unwrap().len(), 3);
+            // 0.2.6 also reads prompts (presence), so Loop follows the person to this session.
+            assert_eq!(h.as_object().unwrap().len(), 4);
             for (event, kind, timeout) in [
                 ("sessionStart", "lifecycle", 10),
                 ("afterMCPExecution", "register", 10),
                 ("stop", "lifecycle", 3600),
+                ("beforeSubmitPrompt", "presence", 5),
             ] {
                 let entries = h[event].as_array().unwrap();
                 let entry = entries
@@ -1796,7 +1843,7 @@ fn cursor_preserves_preexisting_server_and_rules_and_removes_created_configs() {
         } else {
             "cursor-empty"
         });
-        b.install_loop_version("0.2.0");
+        b.install_loop_version("0.2.6");
         let root = b.home().join(".cursor");
         fs::create_dir_all(root.join("rules")).unwrap();
         let rules = if preexisting { "" } else { "---\nalwaysApply: true\n---\n\nMy own rule.\n" };
@@ -1826,7 +1873,8 @@ fn cursor_preserves_preexisting_server_and_rules_and_removes_created_configs() {
 #[test]
 fn copilot_connect_roundtrip_merges_and_gates_hooks() {
     const FOLLOW_UP: &str = "In each repo, answer \"Yes, and don't ask again\" for Impeccable's tools once; then Copilot wakes by itself.";
-    for (name, version, wake) in [("copilot-new", "0.2.0", true), ("copilot-old", "0.1.4", false)] {
+    // An older Loop writes nothing for an agent it can't wake (cursor_on_a_loop_too_old_to_wake_it_connects_nothing).
+    for (name, version, wake) in [("copilot-new", "0.2.0", true)] {
         let mut b = Box::new(name);
         script(&b.root.join("bin/copilot"), "#!/bin/sh\nexit 99\n"); // Connect never runs it.
         b.install_loop_version(version);
@@ -1962,8 +2010,6 @@ fn opencode_connect_journals_the_plugin_and_preserves_config_and_rule_fallback()
         ("opencode-quoted'\"", "0.2.0", false, false, false),
         ("opencode-existing", "0.2.0", true, false, true),
         ("opencode-jsonc", "0.2.0", false, true, true),
-        ("opencode-old", "0.1.4", true, false, false),
-        ("opencode-old-jsonc", "0.1.4", false, true, false),
     ] {
         let mut b = Box::new(name);
         script(&b.root.join("bin/opencode"), "#!/bin/sh\nexit 99\n");
@@ -2087,7 +2133,7 @@ fn disconnect_puts_back_the_entry_a_journal_owned_server_replaced() {
     // Catches (#1676 review): an earlier entry replaced by the local server stayed replaced
     // after disconnect once anything else in the file had changed.
     let b = cursor_box("cursor-restore");
-    b.install_loop_version("0.2.0");
+    b.install_loop_version("0.2.6");
     let root = b.home().join(".cursor");
     fs::create_dir_all(&root).unwrap();
     let earlier = serde_json::json!({"url": "https://api.impeccable.style/mcp"});
@@ -2149,12 +2195,12 @@ fn loop_hooks_in(b: &Box, harness: &str) -> Vec<String> {
 }
 
 #[test]
-fn loop_is_full_or_nothing_claude_code_and_codex_only() {
+fn loop_is_full_or_nothing_claude_code_codex_antigravity_and_cursor_only() {
     // Catches (REN-3045, Paul: "the loop should either work, or not"): Loop's hooks, line and record written into a
-    // harness whose lifecycle doesn't work (Cursor, Copilot, opencode, Antigravity), and status or connect silent
-    // about why. Claude Code and Codex connect as before.
-    let b = every_agent("full-or-nothing", "0.2.4");
-    let unsupported = [("cursor", "Cursor"), ("copilot", "GitHub Copilot CLI"), ("opencode", "opencode"), ("antigravity", "Antigravity")];
+    // harness whose lifecycle doesn't work (Copilot, opencode), and status or connect silent about why.
+    // Claude Code, Codex, Antigravity (back under REN-3139) and Cursor (back under REN-2916) connect.
+    let b = every_agent("full-or-nothing", "0.2.6");
+    let unsupported = [("copilot", "GitHub Copilot CLI"), ("opencode", "opencode")];
     for (harness, label) in unsupported {
         let out = b.run(&["loop", "connect", "--agent", harness, "--no-taste"]);
         assert!(!out.status.success(), "{harness}");
@@ -2166,28 +2212,31 @@ fn loop_is_full_or_nothing_claude_code_and_codex_only() {
     let out = b.run(&["loop", "connect", "--no-taste"]);
     assert!(out.status.success(), "{}", text(&out));
     let said = String::from_utf8_lossy(&out.stdout).to_string();
-    assert!(said.contains("Claude Code: connected.") && said.contains("Codex: connected."), "{said}");
+    assert!(said.contains("Claude Code: connected.") && said.contains("Codex: connected.") && said.contains("Antigravity: connected.") && said.contains("Cursor: connected."), "{said}");
+    // The hook files themselves, not the install records: 0.2.6 is the first Loop that wakes Antigravity and Cursor.
+    assert!(read(&b.home().join(".gemini/config/hooks.json")).contains("loop-hook"));
+    assert!(read(&b.home().join(".cursor/hooks.json")).contains("loop-hook"));
+    assert!(read(&b.home().join(".cursor/rules/impeccable.mdc")).contains(INSTRUCTION));
     for (harness, label) in unsupported {
         assert!(said.contains(&format!("{label}: Loop doesn't support {label} yet.")), "{said}");
         assert!(loop_hooks_in(&b, harness).is_empty(), "{harness}: {:?}", loop_hooks_in(&b, harness));
     }
     assert!(!read(&b.home().join(".copilot/copilot-instructions.md")).contains(INSTRUCTION));
-    assert!(!read(&b.home().join(".gemini/GEMINI.md")).contains(INSTRUCTION));
-    assert!(!read(&b.home().join(".cursor/rules/impeccable.mdc")).contains(INSTRUCTION));
+    assert!(read(&b.home().join(".gemini/GEMINI.md")).contains(INSTRUCTION));
     let status = text(&b.run(&["loop", "status"]));
     for (_, label) in unsupported {
         assert!(status.contains(&format!("{label}: Loop doesn't support {label} yet.")), "{status}");
     }
     let rows: serde_json::Value = serde_json::from_slice(&b.run(&["loop", "status", "--json"]).stdout).unwrap();
     for row in rows["agents"].as_array().unwrap() {
-        let full = row["agent"] == "claude" || row["agent"] == "codex";
+        let full = ["claude", "codex", "antigravity", "cursor"].iter().any(|a| row["agent"] == *a);
         assert_eq!(row["supported"], full, "{row}");
     }
     // Impeccable's MCP server (its other tools) still reaches them through --mcp-only, as login gives it.
-    let mcp = b.run(&["loop", "connect", "--mcp-only", "--agent", "cursor"]);
+    let mcp = b.run(&["loop", "connect", "--mcp-only", "--agent", "copilot"]);
     assert!(mcp.status.success(), "{}", text(&mcp));
-    assert!(read(&b.home().join(".cursor/mcp.json")).contains("\"impeccable\""));
-    assert!(loop_hooks_in(&b, "cursor").is_empty());
+    assert!(read(&b.home().join(".copilot/mcp-config.json")).contains("\"impeccable\""));
+    assert!(loop_hooks_in(&b, "copilot").is_empty());
 }
 
 #[test]
@@ -2210,20 +2259,24 @@ fn claude_codes_loop_line_stays_out_of_the_claude_md_opencode_falls_back_to() {
     assert!(read(&b.home().join(".claude/CLAUDE.md")).contains(INSTRUCTION));
 }
 
+// Catches (Paul, 4 Dec: "Pull Loop from them until they can be woken"; impeccable-lead after #1952): Codex on a Loop
+// too old to wake it (its Stop hold came in 0.1.4) given its MCP entry, record and Loop line, so it posts cards whose
+// answers never reach it. Nothing is written; connect names the update, which with --agent is its error.
 #[test]
-fn an_old_loop_is_asked_to_update_for_codex() {
-    // Catches (REN-3045): a supported harness connected to a Loop too old to wake it, with nothing saying so. Codex
-    // waits for the answer through its Stop hold, which Loop 0.1.4 brought.
+fn an_old_loop_connects_nothing_for_codex_and_says_to_update() {
     let b = Box::new("old-loop-codex");
     b.install_loop_version("0.1.3");
     let out = b.run(&["loop", "connect", "--agent", "codex", "--no-taste"]);
-    assert!(out.status.success(), "{}", text(&out));
-    assert!(text(&out).contains("Update Loop to use it with Codex: impeccable loop update"), "{}", text(&out));
+    assert!(!out.status.success(), "{}", text(&out));
+    assert!(text(&out).contains("Codex: not connected. Update Loop to use it with Codex: impeccable loop update"), "{}", text(&out));
+    assert!(!b.home().join(".codex/hooks.json").exists());
+    assert!(!read(&b.home().join(".codex/config.toml")).contains("mcp_servers.impeccable"));
+    assert!(!read(&b.home().join(".codex/AGENTS.md")).contains(INSTRUCTION));
     assert!(text(&b.run(&["loop", "status"])).contains("Update Loop to use it with Codex: impeccable loop update"));
     let current = Box::new("new-loop-codex");
     current.install_loop_version("0.2.4");
     let out = current.run(&["loop", "connect", "--agent", "codex", "--no-taste"]);
-    assert!(!text(&out).contains("Update Loop"), "{}", text(&out));
+    assert!(out.status.success() && !text(&out).contains("Update Loop"), "{}", text(&out));
 }
 
 #[test]
@@ -2231,36 +2284,32 @@ fn a_refresh_takes_loop_out_of_an_earlier_unsupported_connect_and_keeps_its_serv
     // Catches (REN-3045, impeccable-cli's review on #1882): an install connected before full or nothing keeping
     // Loop's hooks and line in Cursor and Copilot, half-connected forever. The next refresh takes out the hooks, the
     // line and the record, and leaves the impeccable MCP server (Impeccable's other tools) and Claude Code's Loop.
+    // Copilot stands for every harness Loop isn't offered for (Cursor is offered again, REN-2916).
     let mut b = every_agent("refresh-cleans", "0.2.4");
-    b.env.insert("IMPECCABLE_TEST_LOOP_AS_BEFORE".into(), "cursor,copilot".into());
-    for agent in ["cursor", "copilot", "claude"] {
+    b.env.insert("IMPECCABLE_TEST_LOOP_AS_BEFORE".into(), "copilot".into());
+    for agent in ["copilot", "claude"] {
         let out = b.run(&["loop", "connect", "--agent", agent, "--no-taste"]);
         assert!(out.status.success(), "{agent}: {}", text(&out));
     }
-    assert!(!loop_hooks_in(&b, "cursor").is_empty() && !loop_hooks_in(&b, "copilot").is_empty(), "the earlier connect");
+    assert!(!loop_hooks_in(&b, "copilot").is_empty(), "the earlier connect");
     assert!(read(&b.home().join(".copilot/copilot-instructions.md")).contains(INSTRUCTION));
     b.env.remove("IMPECCABLE_TEST_LOOP_AS_BEFORE");
     let out = b.run(&["switches-refresh", "--now"]);
     assert!(out.status.success(), "{}", text(&out));
-    for harness in ["cursor", "copilot"] {
-        assert!(loop_hooks_in(&b, harness).is_empty(), "{harness}: {:?}", loop_hooks_in(&b, harness));
-    }
+    assert!(loop_hooks_in(&b, "copilot").is_empty(), "copilot: {:?}", loop_hooks_in(&b, "copilot"));
     assert!(!read(&b.home().join(".copilot/copilot-instructions.md")).contains(INSTRUCTION));
-    assert!(!read(&b.home().join(".cursor/rules/impeccable.mdc")).contains(INSTRUCTION));
-    assert!(read(&b.home().join(".cursor/mcp.json")).contains("\"impeccable\""), "Cursor keeps Impeccable's server");
     assert!(read(&b.home().join(".copilot/mcp-config.json")).contains("\"impeccable\""), "Copilot keeps Impeccable's server");
     assert!(b.claude_hooks_present(), "Claude Code keeps Loop");
     // A second refresh has nothing left to take out.
     assert!(b.run(&["switches-refresh", "--now"]).status.success());
 }
 
-// The connection kept for Antigravity, for when Loop is offered there again (REN-2509): these run with
-// IMPECCABLE_TEST_LOOP_AS_BEFORE, as Box sets it, and keep its connect and disconnect under test.
+// Antigravity's connection (REN-2509, offered again under REN-3139).
 #[test]
 fn antigravity_connects_through_the_local_server_and_a_named_hook() {
     // Catches (REN-2509): Antigravity had no Loop connection at all.
-    // 0.2.3 is the first Loop whose helper knows Antigravity (connect's gate); a station build sorts above it.
-    for (name, app_only, loop_version) in [("agy", false, "0.2.3"), ("agy-app-only", true, "26.1204.2143")] {
+    // 0.2.6 is the first Loop whose helper knows Antigravity (connect's gate); a station build sorts above it.
+    for (name, app_only, loop_version) in [("agy", false, "0.2.6"), ("agy-app-only", true, "26.1204.2143")] {
         let mut b = Box::new(name);
         b.env.remove("IMPECCABLE_ANTIGRAVITY_BIN");
         b.install_loop_version(loop_version);
@@ -2293,7 +2342,12 @@ fn antigravity_connects_through_the_local_server_and_a_named_hook() {
         assert_eq!(post["matcher"], "call_mcp_tool|mcp_.*");
         let register = post["hooks"][0]["command"].as_str().unwrap();
         assert!(register.ends_with(&format!("exec '{}' antigravity register", helper.display())), "{register}");
-        assert_eq!(loop_hooks["Stop"][0]["timeout"], 3600);
+        let pre = &loop_hooks["PreToolUse"][0];
+        assert_eq!(pre["matcher"], "run_command");
+        assert_eq!(pre["hooks"][0]["timeout"], 10);
+        assert!(pre["hooks"][0]["command"].as_str().unwrap().ends_with("antigravity permit"), "{pre}");
+        // The wait runs in the background, so Stop never holds agy's TUI (REN-3139).
+        assert_eq!(loop_hooks["Stop"][0]["timeout"], 30);
         assert!(loop_hooks["Stop"][0]["command"].as_str().unwrap().ends_with("antigravity lifecycle"));
         assert_eq!(loop_hooks["SessionStart"].as_array().unwrap().len(), 2);
         assert!(read(&root.join("GEMINI.md")).contains(INSTRUCTION));
@@ -2315,18 +2369,19 @@ fn antigravity_connects_through_the_local_server_and_a_named_hook() {
 }
 
 #[test]
-fn an_older_loop_gives_antigravity_its_server_but_no_hooks() {
-    // Catches: hooks naming an agent an older Loop's helper doesn't know.
+fn an_older_loop_connects_nothing_for_antigravity() {
+    // Catches: hooks naming an agent an older Loop's helper doesn't know, and (Paul's full or nothing) its server or
+    // line written anyway, so agy posts cards whose answers never reach it.
     let mut b = Box::new("agy-old-loop");
     b.env.remove("IMPECCABLE_ANTIGRAVITY_BIN");
     // The last Loop before the helper knew Antigravity.
-    b.install_loop_version("0.2.2");
+    b.install_loop_version("0.2.5");
     script(&b.root.join("bin/agy"), "#!/bin/sh\nexit 99\n");
     let out = b.run(&["loop", "connect", "--agent", "antigravity", "--no-taste"]);
-    assert!(out.status.success(), "{}", text(&out));
-    assert!(b.home().join(".gemini/config/mcp_config.json").exists());
-    let hooks = fs::read_to_string(b.home().join(".gemini/config/hooks.json")).unwrap_or_default();
-    assert!(!hooks.contains("loop-hook"), "{hooks}");
+    assert!(!out.status.success(), "{}", text(&out));
+    assert!(text(&out).contains("Antigravity: not connected. Update Loop to use it with Antigravity"), "{}", text(&out));
+    assert!(!b.home().join(".gemini/config/mcp_config.json").exists());
+    assert!(!b.home().join(".gemini/config/hooks.json").exists());
 }
 
 #[test]
@@ -2358,7 +2413,7 @@ fn sign_in_offered(home: &Path, offered: bool) {
     for issuer in ["https://api.impeccable.style", "https://api.impeccable-staging.style"] {
         let dir = impeccable_account::config::Account { issuer: issuer.into(), home: home.into() }.dir();
         fs::create_dir_all(&dir).unwrap();
-        fs::write(dir.join("sign-in-offered"), format!("{} 99999999999\n", u8::from(offered))).unwrap();
+        fs::write(dir.join("sign-in-open"), format!("{} 99999999999\n", u8::from(offered))).unwrap();
     }
 }
 
