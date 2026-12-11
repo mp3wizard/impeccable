@@ -100,7 +100,8 @@ pub(crate) fn add_mcp(io: &mut Io) -> bool {
     let mut added = false;
     if crate::loop_connect::known_account(io) {
         added = connect_mcp_and_say(io);
-        // How we build reaches Codex at each session start (REN-3028).
+        // How we build reaches Claude Code and Codex at each session start (never CLAUDE.md).
+        crate::claude_session::install_all(io);
         crate::codex_session::install(io);
     }
     match before {
@@ -133,6 +134,16 @@ fn connect_mcp_and_say(io: &mut Io) -> bool {
         Ok(text) => io.err(&text),
         // No agent on this machine: nothing to rerun, the message says so.
         Err(e) if no_agent_found(&report) => io.err(&format!("{e}\n")),
+        // Partial success: other agents connected, so don't make the whole setup read as failed.
+        Err(e) if added => {
+            if e.contains("impeccable loop connect") {
+                io.err(&format!("{e}\n"))
+            } else {
+                io.err(&format!(
+                    "{e}\nYour other coding agents are connected. Run impeccable loop connect --mcp-only once that is sorted.\n"
+                ))
+            }
+        }
         Err(e) => io.err(&format!(
             "{e}\nRun impeccable loop connect --mcp-only once that is sorted.\n"
         )),
