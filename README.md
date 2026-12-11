@@ -249,7 +249,7 @@ Thanks to [Namespace](https://namespace.so) for sponsoring Impeccable's CI with 
 
 ## Security
 
-Last audit: 2026-12-10. Scanners run (10): gitleaks, trufflehog, osv-scanner, trivy, semgrep, bandit, skill-audit, mcp-exfil-scan, skillspector, config-audit. Findings: no open dependency advisories or verified secrets; one open High (an upstream migration enables screenshot uploads for signed-in accounts with critique uploads on); Low and Informational items in upstream code and docs. Fixes: serde_json updated to 1.0.157 (three RustSec advisories). Not run: mcps-audit, mcp-scan, CodeQL, deep-audit. See SECURITY_REPORT.md.
+Last audit: 2026-12-11. Scanners run (10): gitleaks, trufflehog, osv-scanner, trivy, semgrep, bandit, skill-audit, mcp-exfil-scan, skillspector, config-audit. Findings: no open dependency advisories or verified secrets; one open High (an upstream migration enables screenshot uploads for signed-in accounts with critique uploads on); two Medium (an aborted `update` still trusts Codex hooks; background refresh installs Claude Code hooks into other profiles); Low and Informational items in upstream code and docs. Fixes: none needed for dependencies; the High and Medium items are unpatched upstream behaviour. Not run: mcps-audit, mcp-scan, CodeQL, deep-audit. See SECURITY_REPORT.md.
 
 ## License
 
