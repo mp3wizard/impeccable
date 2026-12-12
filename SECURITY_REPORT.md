@@ -1,23 +1,24 @@
-# Security Report — 2026-12-11
+# Security Report — 2026-12-12
 
-Scope: merge of upstream/main (100 commits) into 2de03b39c, giving 2bc425545.
+Scope: merge of upstream/main (14 commits) on top of cff1d0c8d. Not committed or pushed.
 
 ## Tools Run
 | Tool | Status | Finding count |
 |---|---|---|
-| gitleaks (range 2de03b39c..HEAD) | run | 0 |
-| gitleaks (working tree) | run | 1 (false positive) |
-| trufflehog (git, since 2de03b39c) | run | 0 verified, 1 unverified |
+| gitleaks (new commits cff1d0c8d..HEAD) | run | 0 |
+| gitleaks (full history, 6195 commits) | run | 8: `crates/cli/tests/foundations.rs:104,106,126,169` (private-key, aws-access-token, private-key, generic-api-key), `tests/extension-agent.test.mjs:106` (jwt), `extension/manifest.json:6` (generic-api-key, 3 history hits; the extension's public key) |
+| trufflehog (git, whole history; `--since-commit` did not narrow it) | run | 0 verified, 9 unverified `URI` hits: `tests/extension-agent.test.mjs:101`, `crates/account/src/health.rs:524,667`, `crates/browser/src/lib.rs:671,675,686`, `tests/detect-url-launch.test.mjs:85,89,97` (test or placeholder URLs; none in the 14 new commits' scope was checked by commit) |
 | osv-scanner (Cargo.lock, bun.lock) | run | 0 |
-| trivy fs (vuln, misconfig, secret) | run | 0 |
-| semgrep owasp, typescript, secrets (61 changed source files) | run | 3 matches, one rule |
-| bandit (skill, crates, scripts) | run | 2 Low |
-| skill-security-auditor (.claude SKILL.md) | run | 0 dangerous or injection patterns |
-| mcp-exfil-scan (.claude) | run | 0/100, clean |
+| trivy fs | run | 0 |
+| semgrep owasp, javascript, secrets (cli, crates/account, crates/cli/src) | run | 0 (no Rust rules in these packs) |
+| bandit (skill, crates, scripts, .hermes) | run | 4 Low |
+| skill-security-auditor | run | 0 |
+| mcp-exfil-scan (.claude) | run | 0/100 |
 | skillspector (.claude/skills/impeccable, no LLM) | run | 45 pattern matches, score 100/100, not triaged |
-| config-audit | run | machine-wide 23 Critical, 12 High, 74 Medium, 22 Low; in this repo 12 Medium, 1 Low |
-| Jev | run | lockfile claim verified (0.96); "no secrets, exfiltration or unverified execution" on the delta: verified at low confidence (0.60, review flag, input truncated) |
-| Codex review (merge delta, read-only) | run | 1 High (open from before), 2 Medium (new) |
+| config-audit | run | machine-wide 26 Critical, 12 High; the listed ones are outside this repo |
+| Jev (cli/bin, router.rs, engine_cleanup.rs diff) | run | no secrets, exfiltration or unverified execution: verified, confidence 0.70, review flag, input truncated |
+| Tests | run | account `uploads` 8 passed, CLI `--test uploads` 3 passed, `engine_cleanup` 5 passed, cli-shim 20 passed; full workspace suite not run |
+| Codex review (merge delta, read-only) | run | 4 Medium (2 new, 2 open from before); confirms UPL-001 fixed |
 | mcps-audit, mcp-scan, skillspector LLM, CodeQL, deep-audit | not run | npx download or opt-in (unattended) |
 
 The `full-audit` command's subagent was not started because the task forbids subagents. The scanner tools were run directly.
@@ -25,25 +26,20 @@ The `full-audit` command's subagent was not started because the task forbids sub
 ## Findings
 | ID | Severity | Item |
 |---|---|---|
-| UPL-001 | High, open | `crates/account/src/uploads.rs:131` (also `:156`, `:264`): a one-time migration turns `screenshots` uploads on for signed-in accounts that have `critiques` on and no explicit screenshot opt-out. Saved web critiques then upload desktop and phone screenshots, localhost included, without a new prompt. Not changed by this merge. |
-| HOOK-001 | Medium, new | `crates/cli/src/router.rs:293` with `crates/skills/src/commands.rs:1187`: answering `n` to `impeccable update` prints `Aborted.` but exits 0, so `codex_trust::trust_user_skill_hooks` still runs and marks the user-level Impeccable Codex hooks as trusted. Confirmed by reading the code. |
-| HOOK-002 | Medium, new | `crates/cli/src/switch_sync.rs:137` with `crates/cli/src/claude_session.rs:143`: for a signed-in user, the background refresh installs a `SessionStart` hook into `~/.claude` and every `~/.claude*` folder holding `settings.json` or an Impeccable block, without per-profile consent. Confirmed by reading the code. |
-| SEC-007 | Info | semgrep wildcard `postMessage('*')`, `skill/scripts/live-browser.js:12507,12534,12687`. |
-| BAN-001 | Low | bandit B404 `skill/hermes-plugin/__init__.py:20`, B603 `:72`. |
-| SS-001 | Critical (tool verdict, not triaged) | skillspector "DO NOT INSTALL", 45 pattern matches (52 in the previous run). |
-| TH-001 | Info | trufflehog unverified `URI` hit at `crates/account/src/http.rs:494` (commit e9f35bed9): a placeholder `user:pass@127.0.0.1` URL. |
-| GL-001 | False positive | gitleaks `generic-api-key` at `extension/manifest.json:6`: the extension's public `key` field. |
-| CFG-001 | Medium (12), Low (1) | config-audit pattern matches in `.claude/settings.json`, `CLAUDE.md`, `claude.md`, `AGENTS.md`; not reviewed one by one. |
-| SEC-001 to SEC-006, SEC-008 | Low / Info | Carried from earlier reports; not re-reviewed. |
+| UPL-001 | High, **fixed by this merge** | The migration that turned `screenshots` uploads on is gone (`crates/account/src/uploads.rs`). Reading switches no longer writes, and files the old migration marked now read as screenshots off. |
+| HOOK-001 | Medium, open | `crates/cli/src/router.rs:285` with `crates/skills/src/commands.rs:1190-1191`: answering `n` to `impeccable update` exits 0, so `codex_trust::trust_user_skill_hooks` still runs. This merge also runs engine consolidation on that path. |
+| HOOK-002 | Medium, open | `crates/cli/src/switch_sync.rs:137` with `crates/cli/src/claude_session.rs:143`: background refresh installs a `SessionStart` hook into sibling `~/.claude*` folders that hold a `settings.json` or an Impeccable block, with no per-profile choice. Neither file changed. |
+| RACE-001 | Medium, new (Codex; code path confirmed) | `crates/cli/src/loop_connect.rs:176`: `write_launcher` (`monotonic=false`) does not take `.consolidate.lock`, so a concurrent newer writer between the version probe and the write can be overwritten with an older engine. Narrow window. |
+| TOCTOU-001 | Medium (Codex), Low in our view; new | `crates/cli/src/engine_cleanup.rs:497`: symlink ancestry is checked before writing, so swapping a parent directory for a symlink in between redirects the write. Needs same-user write access to `~/.impeccable`. |
+| STORE-001 | Low, new | Unsigned macOS release builds now keep the credential in a 0600 `credentials.json` instead of the Keychain (`crates/account/src/store.rs`). Upstream design choice; `IMPECCABLE_CREDENTIAL_STORE=keychain` overrides it. |
+| SS-001 | Critical (tool verdict, not triaged) | skillspector "DO NOT INSTALL", 45 pattern matches (same count as the previous run). |
+| BAN-001 | Low | bandit subprocess notes in the hermes plugin. |
+| SEC-001 to SEC-008, CFG-001, GL-001 | Low / Info | Carried from earlier reports; not re-reviewed. |
 
 CVE IDs: none open.
 
 ## Fixes Applied
-None. No dependency advisory needed a fix; serde_json stays at 1.0.157.
-
-## Verification
-- `cargo metadata --locked` passed.
-- `cargo test --workspace --locked --no-fail-fast`: 218 suites ok, 1 suite failed (`impeccable-browser` `card_heuristics`, 2 tests, browser WebSocket connection reset). Rerun of that suite alone: 9 passed.
+None by this run. No dependency advisory needed a fix; package.json `overrides` survived the merge.
 
 ## Known Remaining Issues
-UPL-001, HOOK-001 and HOOK-002 are not patched: they are upstream code behaviour and need a decision. Workaround for UPL-001: run `impeccable uploads off screenshots` after upgrading. For HOOK-001: review Codex hooks with `/hooks` after an aborted update. For HOOK-002: stay signed out, or check each `~/.claude*/settings.json` after use. Items outside this repo from config-audit are not triaged.
+HOOK-001, HOOK-002, RACE-001 and TOCTOU-001 are upstream behaviour and need a decision. For HOOK-001: check Codex hooks with `/hooks` after an aborted update. For HOOK-002: stay signed out, or check each `~/.claude*/settings.json` after use. The fork's GitHub Dependabot alerts have not been reviewed.
