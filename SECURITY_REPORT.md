@@ -1,45 +1,48 @@
-# Security Report — 2026-12-12
+# Security Report — 2026-12-13
 
-Scope: merge of upstream/main (14 commits) on top of cff1d0c8d. Not committed or pushed.
+Scope: merge of upstream/main (62 commits) on top of b9b25f24b, local merge commit 7cb4315ac. Not committed beyond the merge, not pushed.
 
 ## Tools Run
 | Tool | Status | Finding count |
 |---|---|---|
-| gitleaks (new commits cff1d0c8d..HEAD) | run | 0 |
-| gitleaks (full history, 6195 commits) | run | 8: `crates/cli/tests/foundations.rs:104,106,126,169` (private-key, aws-access-token, private-key, generic-api-key), `tests/extension-agent.test.mjs:106` (jwt), `extension/manifest.json:6` (generic-api-key, 3 history hits; the extension's public key) |
-| trufflehog (git, whole history; `--since-commit` did not narrow it) | run | 0 verified, 9 unverified `URI` hits: `tests/extension-agent.test.mjs:101`, `crates/account/src/health.rs:524,667`, `crates/browser/src/lib.rs:671,675,686`, `tests/detect-url-launch.test.mjs:85,89,97` (test or placeholder URLs; none in the 14 new commits' scope was checked by commit) |
+| gitleaks (b9b25f24b..HEAD, reports 40 commits scanned, merges have no diff) | run | 2: `tests/extension-agent.test.mjs:106,125` (jwt, redaction test fixtures) |
+| trufflehog (git; `--since-commit` did not narrow it) | run | 0 verified; unverified `URI` hits with placeholder hosts in tests |
 | osv-scanner (Cargo.lock, bun.lock) | run | 0 |
-| trivy fs | run | 0 |
-| semgrep owasp, javascript, secrets (cli, crates/account, crates/cli/src) | run | 0 (no Rust rules in these packs) |
-| bandit (skill, crates, scripts, .hermes) | run | 4 Low |
-| skill-security-auditor | run | 0 |
-| mcp-exfil-scan (.claude) | run | 0/100 |
+| trivy fs 0.76.2 | run | 0 |
+| semgrep owasp, typescript, secrets (changed files, goldens excluded) | run | 7 wildcard `postMessage` |
+| bandit (hermes plugin) | run | 4 Low |
+| skill-security-auditor (SKILL.src.md, installed SKILL.md) | run | 0, Low risk |
 | skillspector (.claude/skills/impeccable, no LLM) | run | 45 pattern matches, score 100/100, not triaged |
-| config-audit | run | machine-wide 26 Critical, 12 High; the listed ones are outside this repo |
-| Jev (cli/bin, router.rs, engine_cleanup.rs diff) | run | no secrets, exfiltration or unverified execution: verified, confidence 0.70, review flag, input truncated |
-| Tests | run | account `uploads` 8 passed, CLI `--test uploads` 3 passed, `engine_cleanup` 5 passed, cli-shim 20 passed; full workspace suite not run |
-| Codex review (merge delta, read-only) | run | 4 Medium (2 new, 2 open from before); confirms UPL-001 fixed |
+| mcp-exfil-scan | run | 0/100 |
+| config-audit | run | 1 Critical entry for `skill:impeccable` SessionStart hook (the skill's own hook); Low for repo hooks |
+| Jev (hook_trust.rs, design_file.rs excerpt) | run | consent and no third-party secrets: verified, confidence 0.76, review flag |
+| Codex review (merge delta, read-only) | run | 2 new Medium; HOOK-001 fixed; 3 Medium still open |
+| Tests | run | `cargo test -p impeccable-account` 202 passed; rest of workspace not run |
 | mcps-audit, mcp-scan, skillspector LLM, CodeQL, deep-audit | not run | npx download or opt-in (unattended) |
 
-The `full-audit` command's subagent was not started because the task forbids subagents. The scanner tools were run directly.
+The `full-audit` agent was not started because the task forbids subagents. Scanners were run directly.
 
 ## Findings
 | ID | Severity | Item |
 |---|---|---|
-| UPL-001 | High, **fixed by this merge** | The migration that turned `screenshots` uploads on is gone (`crates/account/src/uploads.rs`). Reading switches no longer writes, and files the old migration marked now read as screenshots off. |
-| HOOK-001 | Medium, open | `crates/cli/src/router.rs:285` with `crates/skills/src/commands.rs:1190-1191`: answering `n` to `impeccable update` exits 0, so `codex_trust::trust_user_skill_hooks` still runs. This merge also runs engine consolidation on that path. |
-| HOOK-002 | Medium, open | `crates/cli/src/switch_sync.rs:137` with `crates/cli/src/claude_session.rs:143`: background refresh installs a `SessionStart` hook into sibling `~/.claude*` folders that hold a `settings.json` or an Impeccable block, with no per-profile choice. Neither file changed. |
-| RACE-001 | Medium, new (Codex; code path confirmed) | `crates/cli/src/loop_connect.rs:176`: `write_launcher` (`monotonic=false`) does not take `.consolidate.lock`, so a concurrent newer writer between the version probe and the write can be overwritten with an older engine. Narrow window. |
-| TOCTOU-001 | Medium (Codex), Low in our view; new | `crates/cli/src/engine_cleanup.rs:497`: symlink ancestry is checked before writing, so swapping a parent directory for a symlink in between redirects the write. Needs same-user write access to `~/.impeccable`. |
-| STORE-001 | Low, new | Unsigned macOS release builds now keep the credential in a 0600 `credentials.json` instead of the Keychain (`crates/account/src/store.rs`). Upstream design choice; `IMPECCABLE_CREDENTIAL_STORE=keychain` overrides it. |
-| SS-001 | Critical (tool verdict, not triaged) | skillspector "DO NOT INSTALL", 45 pattern matches (same count as the previous run). |
+| HOVER-001 | Medium, new | `crates/browser/src/hover_shift.rs:81`: `label()` falls back to `el.value`, and the selector includes all non-hidden inputs, so a filled password or OTP field with no aria-label/title can put its value (first 39 characters) into a finding, when hovering or focusing it shifts the layout. |
+| REDACT-001 | Medium, new (reproduced) | `extension/walks/redact.js` `formatConsoleArgs`: `console.log('access_token','opaque123')` comes out unredacted, because the labeled-secret pattern needs `:` or `=`. |
+| HOOK-001 | **Fixed by this merge** | Hook trust now needs an explicit Yes or `--trust-hooks` (`crates/cli/src/hook_trust.rs`, `after_install`). |
+| HOOK-002 | Medium, open | `crates/cli/src/switch_sync.rs:139`: background refresh installs a `SessionStart` hook into sibling `~/.claude*` profiles with no per-profile choice. |
+| RACE-001 | Medium, open | `crates/cli/src/loop_connect.rs:143`: `write_launcher` is non-monotonic and takes no `.consolidate.lock`, so it can downgrade the shared engine. |
+| TOCTOU-001 | Medium (Codex), Low in our view; open | `crates/cli/src/engine_cleanup.rs:497`: parent symlink swap between check and write. Needs same-user access. |
+| PM-001 | Low, pre-existing, newly in scan scope | `crates/live/assets/detect-antipatterns-browser.js`: 7 `postMessage(..., '*')` calls to the page's own window (same count before the merge). |
+| DESIGN-001 | Info | `crates/account/src/design_file.rs`: DESIGN.md served by the Impeccable account is inlined into agent context. Trust rests on the account service. |
+| DEP-001 | High 1, Low 4 | GitHub Dependabot: `@sveltejs/kit` (High GHSA-3r8g-jcqq-3p5j / CVE-2026-128120, fixed in 3.1.1; Low GHSA-pfhg-q3qv-9q6r / CVE-2026-114060 and GHSA-27mw-82g8-phjj / CVE-2026-114061, fixed in 3.0.0) in `tests/framework-fixtures/vite8-sveltekit` and `tests/oracle/workspaces/live-sveltekit`. Test fixtures, not shipped; not changed. |
+| STORE-001 | Low | Unsigned macOS builds keep the credential in a 0600 file. Upstream design. Not re-reviewed. |
+| SS-001 | Critical (tool verdict, not triaged) | skillspector "DO NOT INSTALL", 45 matches, same count as before. |
 | BAN-001 | Low | bandit subprocess notes in the hermes plugin. |
 | SEC-001 to SEC-008, CFG-001, GL-001 | Low / Info | Carried from earlier reports; not re-reviewed. |
 
-CVE IDs: none open.
+CVE IDs: none open in Cargo.lock or bun.lock; DEP-001 carries the Dependabot IDs above.
 
 ## Fixes Applied
-None by this run. No dependency advisory needed a fix; package.json `overrides` survived the merge.
+None by this run. No shipped dependency needed a fix; `package.json` overrides survived the merge. The code findings are in upstream source and were not patched in the fork. DEP-001 was not bumped, a departure from the "direct dependency, bump it" rule: these are Dependabot alerts on test-fixture pins, not scanner findings, and bumping would diverge from upstream and could move oracle goldens.
 
 ## Known Remaining Issues
-HOOK-001, HOOK-002, RACE-001 and TOCTOU-001 are upstream behaviour and need a decision. For HOOK-001: check Codex hooks with `/hooks` after an aborted update. For HOOK-002: stay signed out, or check each `~/.claude*/settings.json` after use. The fork's GitHub Dependabot alerts have not been reviewed.
+HOVER-001, REDACT-001, HOOK-002, RACE-001 and TOCTOU-001 are upstream behavior and are best reported upstream. Until then: do not run the browser detector on a page with real passwords filled in, and do not rely on console redaction for tokens in the agent bridge.
