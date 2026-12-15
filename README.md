@@ -246,7 +246,7 @@ Thanks to [Namespace](https://namespace.so) for sponsoring Impeccable's CI with 
 
 ## Security
 
-Last audit: 2026-12-13. Scanners run (10): gitleaks, trufflehog, osv-scanner, trivy, semgrep, bandit, skill-audit, mcp-exfil-scan, skillspector, config-audit. Findings: no dependency advisories in the lockfiles and no verified secrets; two new Medium (the hover-shift detector can echo a password field's value; console redaction misses a token passed as a separate argument); three Medium stay open (background refresh installs Claude Code hooks into other profiles; two races in the engine refresh); the earlier trust-on-aborted-update issue is fixed; Dependabot lists alerts in test fixtures only. Fixes: none applied. Not run: mcps-audit, mcp-scan, CodeQL, deep-audit. See SECURITY_REPORT.md.
+Last audit: 2026-12-14. Scanners run (10): gitleaks, trufflehog, osv-scanner, trivy, semgrep, bandit, skill-audit, mcp-exfil-scan, skillspector, config-audit. Findings: no dependency advisories in the lockfiles and no verified secrets; three new Medium (an upload can follow an expired token past a web opt-out; switching accounts keeps the previous account's upload switches; the PATH probe runs group-writable binaries); five earlier findings stay open. Fixes: none applied. Not run: mcps-audit, mcp-scan, CodeQL, deep-audit. See SECURITY_REPORT.md.
 
 ## License
 
