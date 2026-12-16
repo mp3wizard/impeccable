@@ -87,6 +87,17 @@ const personaOf = (p) => ({
 /** A face sheet's small copy, as the server's face door answers it: a picture of at most this many bytes. */
 const FACE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const FACE_BYTES = 256 * 1024;
+/** A grant the person gave where a journey was started, as the check-in reads it: `{ allow, origin }` for the start `url`'s own origin, or null. */
+const journeyGrant = (grant, url) => {
+  if (!grant || (grant.allow !== 'once' && grant.allow !== 'always') || typeof grant.origin !== 'string') return null;
+  try { return new URL(url).origin === grant.origin ? { allow: grant.allow, origin: grant.origin } : null; } catch { return null; }
+};
+/** Whether `value` is a web origin alone (scheme, host and port), as the server names a site. */
+const originOnly = (value) => {
+  try { const at = new URL(value); return /^https?:$/.test(at.protocol) && at.origin === value; } catch { return false; }
+};
+/** The most waiting journeys a check-in reads: the oldest three, and journeys allowed where they were started after them. */
+const WAITING_MOST = 10;
 /** A waiting journey's id: an outing's, as the hand-off takes it (walks/handoff.js `ID`). */
 const WAITING_ID = /^[A-Za-z0-9_-]{1,80}$/;
 /** How a journey in History ended, as the server says it. */
@@ -118,11 +129,29 @@ const RETIRE_FINAL = ['invalid_token', 'unsupported_token_type'];
 /** The first wait before asking again to end a token, doubled each time, up to the longest. */
 const RETIRE_FIRST_WAIT_MS = 30_000;
 const RETIRE_LONGEST_WAIT_MS = 30 * 60_000;
-/** How long one metadata read answers both `available()` and `liveOffered()` after it lands. */
-const OFFERS_SHARED_MS = 2000;
+/** How long one positive metadata read (`signIn: true`) answers `available()` and `liveOffered()` after it lands. */
+const OFFERS_SHARED_MS = 5 * 60_000;
+/** Exponential backoff for unexpected `/me` 401s while still signed in: minutes, never seconds (2m -> 4m -> ... -> 60m). */
+export const ME_BACKOFF_FIRST_MS = 2 * 60_000;
+export const ME_BACKOFF_MAX_MS = 60 * 60_000;
+const RETRY_AFTER_MIN_MS = 60_000;
+const RETRY_AFTER_MAX_MS = 60 * 60_000;
 /** How long one `/setup` read answers `loopInstalled()` (shorter on error/unknown so transient failures recover). */
 const LOOP_CHECK_MS = 10 * 60_000;
 const LOOP_CHECK_RETRY_MS = 30_000;
+
+function parseRetryAfterMs(header, nowMs) {
+  if (typeof header !== 'string' || !header.trim()) return 0;
+  const trimmed = header.trim();
+  if (/^\d+$/.test(trimmed)) {
+    const ms = Number(trimmed) * 1000;
+    return Math.min(Math.max(ms, RETRY_AFTER_MIN_MS), RETRY_AFTER_MAX_MS);
+  }
+  const at = Date.parse(trimmed);
+  if (!Number.isFinite(at)) return 0;
+  const ms = at - nowMs;
+  return ms > 0 ? Math.min(Math.max(ms, RETRY_AFTER_MIN_MS), RETRY_AFTER_MAX_MS) : 0;
+}
 
 /**
  * A session against the server `issuer()` names. `fetch` and `store` are the network and the disk; `launch` opens
@@ -133,9 +162,25 @@ const LOOP_CHECK_RETRY_MS = 30_000;
  * only ever go to the recorded issuer. Each call reads the server in use once, at its start, and works for that server
  * alone; one that finds the server changed under it when an answer comes back hands nothing on.
  */
-export function createSession({ fetch, store, issuer, launch, redirectUri, now = () => Date.now(), warn = (...args) => console.warn(...args) }) {
+export function createSession({ fetch, store, issuer, launch, redirectUri, now = () => Date.now(), warn = (...args) => console.warn(...args), backoff = null }) {
   /** The access token, in memory only: `{ token, until, issuer }`. */
   let access = null;
+  /** Per-issuer `/me` 401 exponential backoff (`{ streak, until }`), mirrored to `backoff` store when provided. */
+  const meBackoffs = new Map();
+  const readMeBackoff = async (at) => {
+    if (meBackoffs.has(at)) return meBackoffs.get(at);
+    const saved = backoff ? await backoff.get(at).catch(() => null) : null;
+    if (saved && Number.isFinite(saved.until) && Number.isInteger(saved.streak) && saved.streak > 0) {
+      meBackoffs.set(at, saved);
+      return saved;
+    }
+    return null;
+  };
+  const writeMeBackoff = async (at, entry) => {
+    if (entry) meBackoffs.set(at, entry);
+    else meBackoffs.delete(at);
+    if (backoff) await (entry ? backoff.set(at, entry) : backoff.clear(at)).catch(() => undefined);
+  };
   /** Each server's wait before its tokens to end are asked again, after an answer that was not final. */
   const retireWaits = new Map();
   /** The refresh under way for each issuer: a second caller for the same one waits for the first. */
@@ -219,6 +264,7 @@ export function createSession({ fetch, store, issuer, launch, redirectUri, now =
     if (expected === 'signing-in') {
       accountGen++;
       if (loopStatus?.at === at) loopStatus = null;
+      void writeMeBackoff(at, null);
     }
     access = { token: tokens.access, until: now() + tokens.expiresIn * 1000 - 30_000, issuer: at };
     return true;
@@ -237,6 +283,7 @@ export function createSession({ fetch, store, issuer, launch, redirectUri, now =
           if (traded.refused) {
             accountGen++;
             if (loopStatus?.at === at) loopStatus = null;
+            void writeMeBackoff(at, null);
             await edit(at, (was) => (was?.refresh === grant.refresh ? to('signed-out')(was) : was));
           }
           if (!traded.tokens) return null;
@@ -256,20 +303,21 @@ export function createSession({ fetch, store, issuer, launch, redirectUri, now =
 
   /**
    * A request to `at`'s extension door with its access token (a GET, `body` posted as JSON, or `method`): once more
-   * after a refresh if the server says it is stale. Resolves to the server's Response, or null when nothing could be
-   * sent. `signal` cancels it, body and all; `extra` adds headers, the same on the retry.
+   * after a refresh if the server says it is stale. Resolves to the server's Response (its 401 when even the fresh token
+   * was refused), or null when nothing could be sent. `signal` cancels it, body and all; `extra` adds headers, the same
+   * on the retry.
    */
   async function send(at, path, body, method = body ? 'POST' : undefined, signal = undefined, extra = {}) {
     for (let tries = 0; tries < 2; tries++) {
       const bearer = tries === 0 ? await token(at) : await refresh(at);
-      // No token, or one that came back after the server in use changed: nothing is sent anywhere.
-      if (!bearer || issuer() !== at) return null;
+      // No token, cancelled while waiting, or server changed: nothing is sent anywhere.
+      if (!bearer || issuer() !== at || signal?.aborted) return null;
       const headers = { ...extra, authorization: `Bearer ${bearer}`, accept: 'application/json', ...(body ? { 'content-type': 'application/json' } : {}) };
       const answer = await fetch(`${resourceFor(at)}${path}`, { headers, ...(method ? { method } : {}), ...(body ? { body: JSON.stringify(body) } : {}), ...(signal ? { signal } : {}), ...sealed });
-      if (answer.status === 401) { if (access?.token === bearer) access = null; continue; }
+      if (answer.status === 401 && tries === 0) { if (access?.token === bearer) access = null; continue; }
+      if (answer.status === 401 && access?.token === bearer) access = null;
       return answer;
     }
-    return null;
   }
   /** `send`, read whole: `{ status, json }`, or null when nothing could be sent. */
   async function call(at, path, body, method) {
@@ -349,12 +397,15 @@ export function createSession({ fetch, store, issuer, launch, redirectUri, now =
    */
   let offering = null;
   function offers(at) {
-    // One read for `available()` and `liveOffered()`: a status asks both within moments. One not heard is not kept.
+    // One read for `available()` and `liveOffered()`: positive offers are shared across statuses; negative or unread are not pinned.
     if (offering?.at === at && (offering.until === undefined || offering.until > now())) return offering.read;
     const read = readOffers(at);
     const one = { at, read };
     offering = one;
-    void read.then((heard) => { if (heard) one.until = now() + OFFERS_SHARED_MS; else if (offering === one) offering = null; });
+    void read.then((heard) => {
+      if (heard && heard.signIn) one.until = now() + OFFERS_SHARED_MS;
+      else if (offering === one) offering = null;
+    });
     return read;
   }
   async function readOffers(at) {
@@ -362,7 +413,11 @@ export function createSession({ fetch, store, issuer, launch, redirectUri, now =
       const meta = await within(fetch(metadataUrl(at), { headers: { accept: 'application/json' }, credentials: 'omit', redirect: 'error' }));
       if (!meta.ok) return meta.status >= 500 ? null : OFFERS_OFF;
       const json = await within(meta.json());
-      return { signIn: json?.impeccable_sign_in_open === true, live: json?.impeccable_live_offered === true, reviewer: json?.impeccable_reviewer_sign_in === true };
+      // Prefer `impeccable_extension_sign_in` when present; fall back to `impeccable_sign_in_open` on older servers.
+      const signIn = typeof json?.impeccable_extension_sign_in === 'boolean'
+        ? json.impeccable_extension_sign_in
+        : json?.impeccable_sign_in_open === true;
+      return { signIn, live: json?.impeccable_live_offered === true, reviewer: json?.impeccable_reviewer_sign_in === true };
     } catch {
       return null;
     }
@@ -392,23 +447,13 @@ export function createSession({ fetch, store, issuer, launch, redirectUri, now =
 
   return {
     /**
-     * Whether sign-in may be offered here: the server takes extension sign-ins (its door asked with no token answers
-     * 401) and says sign-in is open (`impeccable_sign_in_open: true` in its metadata).
-     * Before launch nothing published may invite anyone to sign in, so a missing field, a 404 or any other answer: no.
-     * Null when the server was not heard (no answer in time, or a 5xx): not known yet, so the caller asks again rather
-     * than taking it as no for good, as a cold server or a worker just started may be slow. `?probe=1` tells the
-     * server's logs this 401 from a real one; a `HEAD` would do it too, but the door answers that 404.
+     * Whether sign-in may be offered here: determined from the server's OAuth metadata (`impeccable_extension_sign_in`,
+     * falling back to `impeccable_sign_in_open` on older servers) without sending unauthenticated `/me` 401 probes.
+     * Null when the server was not heard (no answer in time, or a 5xx): not known yet, so the panel asks again.
      */
     async available() {
       try {
-        const at = issuer();
-        const read = { headers: { accept: 'application/json' }, credentials: 'omit', redirect: 'error' };
-        // The door first: anything but a 401 is no at once. Each read has a deadline, its body included, so a slow
-        // server reads as not known rather than holding the panel (and its Scan) on loading.
-        const door = await within(fetch(`${resourceFor(at)}/me?probe=1`, read));
-        if (door.status >= 500) return null;
-        if (door.status !== 401) return false;
-        return (await offers(at))?.signIn ?? null;
+        return (await offers(issuer()))?.signIn ?? null;
       } catch {
         return null;
       }
@@ -439,7 +484,8 @@ export function createSession({ fetch, store, issuer, launch, redirectUri, now =
      */
     async live(path, body, signal) {
       if (!/^\/live\/[a-z]+(?:-[a-z]+)*$/.test(path)) return null;
-      return send(issuer(), path, body, 'POST', signal, { 'idempotency-key': crypto.randomUUID() });
+      const answer = await send(issuer(), path, body, 'POST', signal, { 'idempotency-key': crypto.randomUUID() });
+      return answer?.status === 401 ? null : answer;
     },
 
     /**
@@ -464,10 +510,30 @@ export function createSession({ fetch, store, issuer, launch, redirectUri, now =
     /**
      * Who is signed in: `{ email, name, pro, widths, ownApp }`, or null. `pro` is the server's word alone: true only when it
      * says so. `widths`: its walk door takes the width the person picked; `ownApp`: an app persona's app beside
-     * its slug.
+     * its slug. On a final 401 while still signed in, backs off exponentially in minutes (honoring `Retry-After`)
+     * until sign-in, sign-out, or the cooldown expires.
      */
     async me() {
-      const me = await read(issuer(), '/me');
+      const at = issuer();
+      const gen = accountGen;
+      const cooling = await readMeBackoff(at);
+      if (cooling && cooling.until > now()) return null;
+      const answer = await send(at, '/me');
+      if (!answer) return null;
+      if (answer.status === 401) {
+        if (accountGen === gen && issuer() === at && await grantOf(at)) {
+          const streak = (cooling?.streak ?? 0) + 1;
+          const retryMs = parseRetryAfterMs(answer.headers?.get?.('retry-after'), now());
+          const expMs = Math.min(ME_BACKOFF_FIRST_MS * (2 ** (streak - 1)), ME_BACKOFF_MAX_MS);
+          await writeMeBackoff(at, { streak, until: now() + Math.max(retryMs, expMs) });
+        } else if (accountGen === gen && issuer() === at) {
+          await writeMeBackoff(at, null);
+        }
+        return null;
+      }
+      if (answer.status < 200 || answer.status >= 300) return null;
+      if (accountGen === gen && issuer() === at) await writeMeBackoff(at, null);
+      const me = await answer.json().catch(() => null);
       return typeof me?.email === 'string' ? { email: me.email, name: typeof me.name === 'string' ? me.name : '', pro: me.pro === true, widths: me.widths === true, ownApp: me.ownApp === true, ownTraits: me.ownTraits === true, ...planLineOf(me.planLine), ...(me.reviewer === true ? { noApp: true } : {}) } : null;
     },
 
@@ -519,14 +585,44 @@ export function createSession({ fetch, store, issuer, launch, redirectUri, now =
      * The check-in: the server hears Chrome is open, and answers the journeys an agent asked for that wait
      * for the person's Start, `[{ id, page, persona, site, task, url? }]` (at most 3), or null. `url`: where the walk
      * starts, when the server says. `auto`: this build can start a journey on its own on a site the person always
-     * allows (REN-3189), which the server tells the agent.
+     * allows, which the server tells the agent; it also acts on the person's `grant` given where the journey
+     * was started (`{ allow: 'once' | 'always', origin }`, only for the journey's own start) and answers a Yes/No
+     * from there (`answer`), which the server tells the agent too.
      */
     async waiting({ auto = false } = {}) {
-      const list = await read(issuer(), auto ? '/waiting?auto=1' : '/waiting');
+      const list = await read(issuer(), auto ? '/waiting?auto=1&grants=1&q=1' : '/waiting');
       // Short enough for one line of a notice.
       const text = (value, max) => (typeof value !== 'string' ? '' : value.length > max ? `${value.slice(0, max - 1)}…` : value);
-      return rowsOf(list, 'journeys', (j) => typeof j?.id === 'string' && WAITING_ID.test(j.id) && typeof j.page === 'string' && j.page.length <= 2048, 'waiting')?.slice(0, 3)
-        .map((j) => ({ id: j.id, page: j.page, persona: text(j.persona, 40), site: text(j.site, 60), task: text(j.task, 120), ...(typeof j.url === 'string' && j.url.length <= 2048 ? { url: j.url } : {}) })) ?? null;
+      // The oldest three, then any later one the person already allowed for its own start: it starts with no notice, so
+      // it never waits behind three it can't overtake. Never more than a few.
+      return rowsOf(list, 'journeys', (j) => typeof j?.id === 'string' && WAITING_ID.test(j.id) && typeof j.page === 'string' && j.page.length <= 2048, 'waiting')
+        ?.map((j) => ({ id: j.id, page: j.page, persona: text(j.persona, 40), site: text(j.site, 60), task: text(j.task, 120), ...(typeof j.url === 'string' && j.url.length <= 2048 ? { url: j.url } : {}), ...(journeyGrant(j.grant, j.url) ? { grant: journeyGrant(j.grant, j.url) } : {}) }))
+        .filter((j, at) => at < 3 || j.grant).slice(0, WAITING_MOST) ?? null;
+    },
+
+    /**
+     * The Yes or No given where journey `id` was started (chat or the terminal) to the question it stands on now:
+     * `{ ok: true, answer }` with `answer` null or `{ ask, question, value: 'yes' | 'no', q? }` (`q`: the question it was
+     * given to), and `carryOn` (`{ origin, at }`)
+     * when the person said there they have signed in at the sign-in it is paused at, `{ ok: false, gone: true }`
+     * when the server has no such journey of this person's, or `{ ok: false }` when it could not be asked.
+     */
+    async answer(id) {
+      if (typeof id !== 'string' || !WAITING_ID.test(id)) return { ok: false, gone: true };
+      const at = issuer();
+      const answer = await call(at, `/journeys/${id}/answer`).catch(() => undefined);
+      // No such journey, or a fresh token refused too: asked no more.
+      if (answer?.status === 404 || answer?.status === 401) return { ok: false, gone: true };
+      // Nothing sent: signed out (the grant ended) or another server now is asked no more. A sign-in still kept, whose
+      // token server failed for a moment, is asked again.
+      if (answer === null && (issuer() !== at || !(await grantOf(at).catch(() => null)))) return { ok: false, gone: true };
+      if (answer?.status !== 200) return { ok: false };
+      const given = answer.json?.answer;
+      const read = given && typeof given.ask === 'string' && typeof given.question === 'string' && (given.value === 'yes' || given.value === 'no');
+      const carry = answer.json?.continue;
+      const carryOn = carry && typeof carry.at === 'string' && typeof carry.origin === 'string' && originOnly(carry.origin) ? { origin: carry.origin, at: carry.at } : null;
+      const q = typeof given?.q === 'string' && /^[A-Za-z0-9_-]{8,40}$/.test(given.q) ? { q: given.q } : {};
+      return { ok: true, answer: read ? { ask: given.ask, question: given.question, value: given.value, ...q } : null, ...(carryOn ? { carryOn } : {}) };
     },
 
     /**
@@ -668,6 +764,7 @@ export function createSession({ fetch, store, issuer, launch, redirectUri, now =
       accountGen++;
       if (access?.issuer === at) access = null;
       if (loopStatus?.at === at) loopStatus = null;
+      await writeMeBackoff(at, null);
       await edit(at, (was) => (was ? { state: 'signing-out', retire: [...was.retire, ...(SIGNED_IN.includes(was.state) && was.refresh ? [was.refresh] : [])] } : null));
       void retire(at);
     },
