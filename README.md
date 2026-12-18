@@ -259,7 +259,7 @@ Thanks to [Namespace](https://namespace.so) for sponsoring Impeccable's CI with 
 
 ## Security
 
-Last audit: 2026-12-14. Scanners run (10): gitleaks, trufflehog, osv-scanner, trivy, semgrep, bandit, skill-audit, mcp-exfil-scan, skillspector, config-audit. Findings: no dependency advisories in the lockfiles and no verified secrets; three new Medium (an upload can follow an expired token past a web opt-out; switching accounts keeps the previous account's upload switches; the PATH probe runs group-writable binaries); five earlier findings stay open. Fixes: none applied. Not run: mcps-audit, mcp-scan, CodeQL, deep-audit. See SECURITY_REPORT.md.
+Last audit: 2026-12-18. Scanners run (4): gitleaks, trivy, osv-scanner, semgrep (unattended run, others skipped). Findings: no dependency advisories, no verified secrets (2 gitleaks false positives), one Low/Medium upstream pattern (wildcard postMessage origin in live-browser.js). Fixes: none applied. Earlier open findings were not re-verified. See SECURITY_REPORT.md.
 
 ## License
 
