@@ -259,7 +259,7 @@ Thanks to [Namespace](https://namespace.so) for sponsoring Impeccable's CI with 
 
 ## Security
 
-Last audit: 2026-12-18. Scanners run (4): gitleaks, trivy, osv-scanner, semgrep (unattended run, others skipped). Findings: no dependency advisories, no verified secrets (2 gitleaks false positives), one Low/Medium upstream pattern (wildcard postMessage origin in live-browser.js). Fixes: none applied. Earlier open findings were not re-verified. See SECURITY_REPORT.md.
+Last audit: 2026-12-19. Tools run (8): gitleaks, bandit, semgrep, trivy, osv-scanner, trufflehog, skillspector (local), and a manual review of the merged diff. Findings: no dependency advisories, no verified secrets, 4 Low and 2 Informational items. Fixes: extension side-panel port now checks its sender. Open items: wildcard postMessage in live-browser.js, hermes hook launcher path, size cap in the comp standout code. See SECURITY_REPORT.md.
 
 ## License
 

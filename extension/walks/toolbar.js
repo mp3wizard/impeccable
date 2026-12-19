@@ -69,6 +69,8 @@ chrome.action?.onClicked?.addListener((tab) => {
 
 chrome.runtime?.onConnect?.addListener((port) => {
   if (port?.name !== 'panel-tab') return;
+  // Only the extension's own pages (no content script, no other extension) may claim a tab.
+  if (port.sender?.id !== chrome.runtime.id || port.sender?.tab) return;
   let tabId = null;
   port.onMessage?.addListener((message) => {
     if (!Number.isInteger(message?.tabId)) return;
