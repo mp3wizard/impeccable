@@ -259,7 +259,7 @@ Thanks to [Namespace](https://namespace.so) for sponsoring Impeccable's CI with 
 
 ## Security
 
-Last audit: 2026-12-21. Tools run (10): gitleaks, trufflehog, osv-scanner, trivy, semgrep, mcp-exfil-scan, config-audit, skill-audit, Jev, Codex review. Findings: no dependency advisories, no secrets, config-audit 1 false positive plus 9 Medium hook/instruction-file notes, semgrep INFO only, 1 new Medium (CONSENT-001: consent flags accept an agent's answer without a terminal check). Fixes: none applied. See SECURITY_REPORT.md.
+Last audit: 2026-12-22. Tools run (10): gitleaks, trivy, osv-scanner, bandit, semgrep, trufflehog, config-audit, skill-audit, mcp-exfil-scan, skillspector (partial), plus manual review of the merge. Findings: no dependency advisories, no live secrets, 4 Low bandit hits (hermes hook subprocess), CONSENT-001 (Medium, carried) still open. Fixes: none applied. See SECURITY_REPORT.md.
 
 ## License
 
