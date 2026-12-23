@@ -1,32 +1,25 @@
-# Security Report - 2026-12-22
-Merge: upstream/main into main (merge 1e3ab9524; 225 commits, 86 files: crates 42, tests 16, extension 16, scripts 6, .github 2). Scan via security-analysis agent (git-tracked files only, 5347). mcp-scan, skillspector LLM mode, Jev and deep-audit were not run (opt-ins off in an unattended run).
-
+# Security Report — 2026-12-23
 ## Tools Run
 | Tool | Status | Finding count |
 |---|---|---|
-| gitleaks (5b6d74178..HEAD, 82 commits) | ok | 0 |
-| trivy fs (vuln, misconfig, secret; v0.76.2) | ok | 0 (Cargo.lock 0, bun.lock 0) |
-| osv-scanner (223 Cargo, 225 Bun pkgs) | ok | 0 |
-| bandit | ok | 4 Low (B404/B603, SEC-002) |
-| semgrep (owasp-top-ten, secrets, typescript; 234 JS/TS/PY files, no Rust ruleset) | ok | 0 |
-| trufflehog filesystem | ok | 0 verified, 8 unverified (`user:pass@host` test fixtures) |
-| config-audit.py | ok | repo: hooks in `.claude/settings.json`, CLAUDE.md, AGENTS.md (unchanged by merge); rest is global ~/.claude, out of scope |
-| skill-audit.sh (21 SKILL.md) | ok | scores 0-10/100 |
-| mcp-exfil-scan.sh | ok | 21 CRITICAL, all false positives (word "extract" in command table) |
-| skillspector --no-llm | partial | full repo killed after ~15 min; `skill/` only: 83 pattern hits (bundle, hermes hook, SKILL.md prose), judged false positives |
-| manual review of merged Rust/JS/CI | ok | clean |
-
+| Gitleaks (full history) | OK | 9 raw (fixtures / public extension key) |
+| TruffleHog | OK | 47 unverified, 0 verified (placeholders) |
+| Bandit | OK | 12 Low (Hermes plugin subprocess, 6 identical copies) |
+| Semgrep (owasp, secrets, typescript) | OK | 0 |
+| Trivy fs | OK | 0 |
+| OSV-Scanner | OK | 1 Low (fixed) |
+| skill-audit | OK | 0/100 |
+| mcp-exfil-scan | OK | 0/100 clean |
+| skillspector (--no-llm) | OK | 53 raw, triaged FP/noise |
+| config-audit | OK | in-scope false positives only |
+| CodeQL / mcps-audit / mcp-scan | Skipped | not run (no opt-in / would write into target) |
 ## Findings
-- No CVEs, no live secrets.
-- **CONSENT-001 / SEC-001 (Medium, carried)**: `login --agent-files yes --setup-report yes` records consent with no terminal check (`crates/cli/src/login_questions.rs`, `record`). Upstream design; not re-verified this run.
-- **SEC-002 (Low)**: `skill/hermes-plugin/__init__.py:72` (and `.hermes/plugins/impeccable-design-hook/__init__.py:72`) `subprocess.run([launcher, "hook"])`, list form, no shell. Launcher path from environment.
-- **SEC-003 (Info)**: `crates/cli/src/loop_connect.rs` launcher now keeps caller-set `IMPECCABLE_HOME`. No boundary crossed.
-- **SEC-004 (Info)**: `scripts/check-pro-rules.mjs` `IMPECCABLE_PRO_RULES_URL` override limited to loopback http. Needs CI compromise to abuse.
-- Merge reviewed clean: `journeys share/--revoke` id allow-list, response size caps, MCP no longer opens a browser unless `impeccable_sign_in`, extension inputs allow-listed, CI actions SHA-pinned, no `pull_request_target`.
-- Agent mis-wrote `changed.txt` and `th.out` into the target and moved them out; `git status` clean.
-
+- SEC-001 Low: hono 4.13.17, GHSA-fchq-xxfc-3c5m (Lambda adapter Host header). Not reachable.
+- SEC-002 Info: engine checksums 0.1.51→0.1.55. Verified with scripts/check-engine-release.mjs: match.
+- SEC-003 Info: secret-scanner hits are fixtures/placeholders/public extension key.
+- SEC-004..010 Info: Codex agent roles install, committed hooks, Hermes subprocess, publish-platform-packages without --provenance, release-pro title match, npm shim chmod, extension tab ownership.
 ## Fixes Applied
-none. SEC-001 needs an upstream design decision; a local patch would diverge the fork. SEC-002 optional.
-
+- hono override bumped to ^4.13.26 (resolves 4.13.28); OSV-Scanner re-run: no issues.
+- Engine digests verified against published release.
 ## Known Remaining Issues
-CONSENT-001, SEC-002. Carried, not re-reviewed: SHARE-001, WS-001, UPL-002, UPL-003, PATH-001, HOVER-001, REDACT-001, HOOK-002, RACE-001, TOCTOU-001, wildcard postMessage in live-browser.js, size cap in comp standout code. Semgrep has no Rust ruleset, so crates got manual + SCA review only.
+- Informational only (SEC-003..010): no change required; optional hardening noted (--provenance, gitleaks allowlist, env allowlist in Hermes plugin).

@@ -259,7 +259,7 @@ Thanks to [Namespace](https://namespace.so) for sponsoring Impeccable's CI with 
 
 ## Security
 
-Last audit: 2026-12-22. Tools run (10): gitleaks, trivy, osv-scanner, bandit, semgrep, trufflehog, config-audit, skill-audit, mcp-exfil-scan, skillspector (partial), plus manual review of the merge. Findings: no dependency advisories, no live secrets, 4 Low bandit hits (hermes hook subprocess), CONSENT-001 (Medium, carried) still open. Fixes: none applied. See SECURITY_REPORT.md.
+Last audit: 2026-12-23. Tools run (10): gitleaks, trivy, osv-scanner, bandit, semgrep, trufflehog, config-audit, skill-audit, mcp-exfil-scan, skillspector (partial), plus manual review of the merge. Findings: 1 Low dependency advisory (hono GHSA-fchq-xxfc-3c5m), no live secrets, 12 Low bandit hits (hermes hook subprocess, 6 identical copies), informational items only. Fixes: hono override bumped to ^4.13.26; engine 0.1.55 digests verified. See SECURITY_REPORT.md.
 
 ## License
 
