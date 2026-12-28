@@ -712,7 +712,7 @@ describe('walk worker', () => {
     // Once that tab's panel connects, clicking the toolbar icon on that tab toggles it closed and disables it.
     const portListeners = { message: [], disconnect: [] };
     const port = {
-      name: 'panel-tab',
+      name: 'panel-tab', sender: { id: 'ext' },
       posted: [],
       postMessage(msg) { this.posted.push(msg); },
       onMessage: { addListener: (fn) => portListeners.message.push(fn) },
@@ -729,7 +729,7 @@ describe('walk worker', () => {
     assert.deepEqual(panelOpened.at(-1), { tabId: 9 });
     const otherListeners = { message: [], disconnect: [] };
     const otherPort = {
-      name: 'panel-tab',
+      name: 'panel-tab', sender: { id: 'ext' },
       postMessage() {},
       onMessage: { addListener: (fn) => otherListeners.message.push(fn) },
       onDisconnect: { addListener: (fn) => otherListeners.disconnect.push(fn) },
@@ -5066,7 +5066,7 @@ describe('walk worker', () => {
     };
     const panel = (id) => {
       const on = { message: [], disconnect: [] };
-      const port = { name: 'panel-tab', postMessage() {}, onMessage: { addListener: (fn) => on.message.push(fn) }, onDisconnect: { addListener: (fn) => on.disconnect.push(fn) } };
+      const port = { name: 'panel-tab', sender: { id: 'ext' }, postMessage() {}, onMessage: { addListener: (fn) => on.message.push(fn) }, onDisconnect: { addListener: (fn) => on.disconnect.push(fn) } };
       for (const listener of listeners.connect) listener(port);
       for (const listener of on.message) listener({ tabId: id });
       return () => { for (const listener of on.disconnect) listener(); };

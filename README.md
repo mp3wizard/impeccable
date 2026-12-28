@@ -259,7 +259,7 @@ Thanks to [Namespace](https://namespace.so) for sponsoring Impeccable's CI with 
 
 ## Security
 
-Last audit: 2026-12-23. Tools run (10): gitleaks, trivy, osv-scanner, bandit, semgrep, trufflehog, config-audit, skill-audit, mcp-exfil-scan, skillspector (partial), plus manual review of the merge. Findings: 1 Low dependency advisory (hono GHSA-fchq-xxfc-3c5m), no live secrets, 12 Low bandit hits (hermes hook subprocess, 6 identical copies), informational items only. Fixes: hono override bumped to ^4.13.26; engine 0.1.55 digests verified. See SECURITY_REPORT.md.
+Last audit: 2026-12-28. Tools run (10): gitleaks, trufflehog, trivy, osv-scanner, semgrep, bandit, config-audit, skill-audit, mcp-exfil-scan, skillspector (partial), plus Codex and Jev review of the new commits. Findings: no CVEs, no live secrets; no High or Critical in the commits added since the 2026-12-27 audit; REDACT-002 (encoded secrets no longer redacted), from earlier in this unpushed merge, is rated Medium here and High by Codex and is still open; open upstream-design items include 6 Medium (encoded-secret redaction, screenshot consent scope, button-title matching, extension walk guard, sandbox-escape instruction in the skill) and several Low. Fixes: none needed this run. See SECURITY_REPORT.md.
 
 ## License
 
