@@ -125,13 +125,13 @@ const USAGE: &str = "Usage:
       outside a repository, your own
   impeccable journeys list [--repo <owner/name>] [--app <key>] [--pr <n>] [--state <state>]
                            [--after <time>] [--before <time>] [--limit <n>] [--json]
-      your journeys, newest first, with the id to read each one by and its
-      repository; with --pr, everyone's journeys Impeccable ran on that pull
-      request
+      your journeys in every repository, newest first, with the id to read
+      each one by and its repository; with --pr, everyone's journeys
+      Impeccable ran on that pull request
   impeccable journeys status <id | run id | link> [--wait <seconds>] [--steps] [--json]
-      how a journey went, or where it stands: the result and the things to
-      fix; with --steps or --json, everything its replay shows; with --wait,
-      follow it for at most that long first
+      how a journey went, or where it stands: the result and the issues
+      they hit; with --steps or --json, everything its replay shows; with
+      --wait, follow it for at most that long first
   impeccable journeys stop <id> [--json]
       call a journey off
   impeccable journeys answer <id> yes|no|continue [--json]
@@ -142,9 +142,10 @@ const USAGE: &str = "Usage:
       their card, and they take journeys on any site with --as <slug>
   impeccable journeys personas remove <slug> [--json]
       delete one of your own personas for good
-  impeccable journeys still <id> <step> [--json]
-      save a step's picture to a file and print where; its link on the
-      journey's page needs a web sign-in, this uses your login
+  impeccable journeys still <id> <step> [after] [--json]
+      save a step's picture to a file and print where, or with `after` the
+      page once the step's action settled; its link on the journey's page
+      needs a web sign-in, this uses your login
   impeccable journeys share <id> [--revoke] [--json]
       make the link an ended journey's page makes with Share: anyone with
       it can watch the journey without signing in, for 30 days, and a new
@@ -170,7 +171,8 @@ Options:
   --wait <seconds>     journeys status: follow the journey for at most that long
                        (default: read it once)
   --steps              also print every step with what the persona said, its
-                       pictures, their recap and the map of where they went
+                       pictures and what a screen reader read, their recap,
+                       and the map of where they went with its notes
   --limit <n>          journeys list: how many (default 20, at most 50)
   --before <time>      journeys list: only ones asked for before this time,
                        such as the one it printed for older journeys
@@ -179,8 +181,11 @@ Options:
                        failed or cancelled
   --repo <owner/name>  the repository (default: this checkout's origin).
                        Outside a checkout, a journey with --url runs in your
-                       own space, with your own personas
-  --app <key>          the app (default main, or the repository's only app)
+                       own space, with your own personas. journeys list
+                       covers every repository, unless --repo, --app or --pr
+                       picks one
+  --app <key>          the app (default main, or the repository's only app;
+                       journeys list: every app)
   --json               print only the result, as one JSON object with
                        everything Impeccable sent, every step included
   -h, --help           show this help
@@ -1066,10 +1071,13 @@ fn parse_args(args: &[String]) -> Option<Args> {
 
 /// What one journey answers with: its exit code, and the object `--json`
 /// prints for it.
+#[derive(Default)]
 struct Done {
     code: i32,
     json: Value,
     device: Option<String>,
+    /// The replay's own address, to open; `json` says it once, as `page`.
+    replay: Option<String>,
 }
 
 /// `--save`: the goal saved as a workflow, once, before any journey; what
@@ -1195,7 +1203,7 @@ fn journey(
             if let Some(device) = device {
                 json["device"] = device.into();
             }
-            return Ok(Done { code: 3, json, device: device.map(str::to_string) });
+            return Ok(Done { code: 3, json, device: device.map(str::to_string), ..Done::default() });
         }
         // Only a reply typed once the plan shows is its yes.
         approve::forget();
@@ -1343,14 +1351,16 @@ fn journey(
             code: 0,
             json,
             device: ctx.device.clone(),
+            ..Done::default()
         });
     }
 
     match watch(&id, chrome, None, door, ctx, say, io) {
         Ok(done) => {
             // The result's page opens in the Chrome that ran it, beside the line that links it.
-            if let Some(replay) = done.json["replayUrl"]
-                .as_str()
+            if let Some(replay) = done
+                .replay
+                .as_deref()
                 .filter(|_| chrome)
                 .and_then(|u| own_page(&door.account.issuer, u))
             {
@@ -1455,6 +1465,7 @@ fn journeys(
                 code: 2,
                 json: json!({ "error": "not-run", "device": device }),
                 device: Some(device.clone()),
+                ..Done::default()
             });
             continue;
         }
@@ -1501,6 +1512,7 @@ fn journeys(
                     code: stop.exit(),
                     json,
                     device: Some(device.clone()),
+                    ..Done::default()
                 });
                 ended = true;
             }
@@ -1792,7 +1804,8 @@ fn result(status: &Status, ctx: &Ctx, printed: bool, say: &Say, io: &mut Io) -> 
         };
         report::print(status, &outcome, end, ctx, say, io);
     }
-    Done { code, json, device }
+    let replay = outcome.get("replayUrl").and_then(Value::as_str).map(str::to_string);
+    Done { code, json, device, replay }
 }
 
 /// Whether a failed journey never began: Chrome never took it (the service
@@ -1843,6 +1856,7 @@ fn going(status: &Status, ctx: &Ctx, say: &Say, io: &mut Io) -> Done {
         code: 3,
         json,
         device,
+        ..Done::default()
     };
     if say.json {
         // The one line that says how to answer, beside the object.
@@ -1906,11 +1920,20 @@ fn stop(id: &str, door: &mut Door, say: &Say, io: &mut Io) -> Result<i32, Stop> 
     Ok(0)
 }
 
-/// `journeys still`: one step's picture, read with this login and saved where
-/// an agent can open it. A still's link on the journey's page needs a web
-/// sign-in, which an agent in a terminal does not have.
-fn still(id: &str, step: u32, door: &mut Door, say: &Say, io: &mut Io) -> Result<i32, Stop> {
-    let url = format!("{}{JOURNEYS}/{id}/stills/{step}", door.account.issuer);
+/// `journeys still`: one step's picture, or the one `after` its action, read
+/// with this login and saved where an agent can open it. A still's link on the
+/// journey's page needs a web sign-in, which an agent in a terminal does not have.
+fn still(id: &str, step: u32, after: bool, door: &mut Door, say: &Say, io: &mut Io) -> Result<i32, Stop> {
+    if after {
+        // Asked of the journey first: a service that doesn't know `after` would send the step's own picture in its place.
+        let journey = door.get(&format!("{JOURNEYS}/{id}?detail=1"))?;
+        let steps = journey["steps"].as_array().map(Vec::as_slice).unwrap_or_default();
+        if !steps.iter().any(|s| s["n"] == step && s["afterStill"].is_string()) {
+            return Err(no_after(&journey, step));
+        }
+    }
+    let (query, suffix) = if after { ("?after=1", "-after") } else { ("", "") };
+    let url = format!("{}{JOURNEYS}/{id}/stills/{step}{query}", door.account.issuer);
     let (bytes, kind) = door
         .session
         .call(|client, token| client.get_bytes(&url, token, Some("content-type"), MAX_STILL))
@@ -1921,15 +1944,27 @@ fn still(id: &str, step: u32, door: &mut Door, say: &Say, io: &mut Io) -> Result
         Some("image/jpeg") => "jpg",
         _ => return Err(Stop::Outdated),
     };
-    let file = std::env::temp_dir().join(format!("impeccable-journey-{id}-step-{step}.{ext}"));
+    let file = std::env::temp_dir().join(format!("impeccable-journey-{id}-step-{step}{suffix}.{ext}"));
     std::fs::write(&file, &bytes)
         .map_err(|e| Stop::Said("not-saved", format!("Couldn't save the picture to {}: {e}.", file.display())))?;
     let shown = file.display().to_string();
     if say.json {
-        say.out(io, &json!({ "id": id, "step": step, "file": shown }).to_string());
+        let mut saved = json!({ "id": id, "step": step, "file": shown });
+        if after {
+            saved["after"] = json!(true);
+        }
+        say.out(io, &saved.to_string());
     }
-    say.info(io, &format!("Step {step}'s picture is saved to {shown}"));
+    let which = if after { format!("The picture after step {step}") } else { format!("Step {step}'s picture") };
+    say.info(io, &format!("{which} is saved to {shown}"));
     Ok(0)
+}
+
+/// Why a step has no picture after it: the service's own reason (`aftersNote`)
+/// for a journey that keeps them back, else that this step has none.
+fn no_after(journey: &Value, step: u32) -> Stop {
+    let why = journey["aftersNote"].as_str().map(|w| one_line(w, MAX_ANSWER)).filter(|w| !w.is_empty());
+    Stop::Said("no-still", why.unwrap_or_else(|| format!("Impeccable has no picture after step {step} of that journey.")))
 }
 
 /// Why `journeys still` got no picture. A service from before stills reached
@@ -2278,16 +2313,17 @@ fn go(a: &Args, sub: Option<&str>, ctx: &mut Ctx, say: &Say, io: &mut Io) -> Res
         Some("still") => {
             let id = a.words.get(1).and_then(|w| if id_shape(w) { Some(w.clone()) } else { id_in_link(w) });
             let step = a.words.get(2).filter(|n| n.len() <= 5).and_then(|n| n.parse::<u32>().ok()).filter(|n| *n >= 1);
-            let (Some(id), Some(step), 3) = (id, step, a.words.len()) else {
+            let after = a.words.get(3).is_some_and(|w| w == "after");
+            let (Some(id), Some(step), true) = (id, step, a.words.len() == if after { 4 } else { 3 }) else {
                 let example_cmd = crate::next_step::command(&io.env, "journeys still <id> 2");
-                return Err(usage(format!("Name the journey by the id it printed, and the step by its number, such as `{example_cmd}`.")));
+                return Err(usage(format!("Name the journey by the id it printed, and the step by its number, such as `{example_cmd}`. Add `after` for the page after it.")));
             };
             if starts || a.wait.is_some() {
-                return Err(usage("journeys still takes only the journey's id, the step's number and --json.".into()));
+                return Err(usage("journeys still takes only the journey's id, the step's number, after and --json.".into()));
             }
             let mut door = Door::open(io)?;
             ctx.id = Some(id.clone());
-            return still(&id, step, &mut door, say, io);
+            return still(&id, step, after, &mut door, say, io);
         }
         Some(sub @ ("status" | "stop")) => {
             let word = a.words.get(1).filter(|_| a.words.len() == 2);

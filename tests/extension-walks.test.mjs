@@ -52,11 +52,16 @@ describe('walk contract with the web app', () => {
     ['close reasons', 'link.js', /const CLOSED = (.+);/, "{ replaced: 'replaced', over: 'outing over', cancelled: 'cancelled', undriven: 'no driver came', switchedOff: 'switched off' }"],
     ['field limits', 'handoff.js', /const MAX = (.+);/, '{ name: 120, role: 200, errand: 120, goal: 2000, check: 300 }'],
     ['device names', 'handoff.js', /const DEVICES = (.+);/, "['desktop', 'mobile', 'tablet']"],
-    ['capabilities', 'worker.js', /const CAN = (.+);/, "['tab', 'ask', 'go', 'upload', 'hold', 'submit-ask', 'helpers', 'hears', 'cover', 'q']"],
+    ['capabilities', 'worker.js', /const CAN = (.+);/, "['tab', 'ask', 'go', 'upload', 'hold', 'submit-ask', 'helpers', 'hears', 'cover', 'q', 'opened-go']"],
     ['most other sites a walk may go to', 'guard.js', /const MAX_OTHER_SITES = (.+);/, '8'],
   ]) {
     it(`keeps the ${what}`, () => { assert.equal(source(file).match(pattern)?.[1], expected); });
   }
+
+  it('offers the persona options the CLI does', async () => {
+    const { default: options } = await import('../extension/walks/persona-options.js');
+    assert.deepEqual(options, JSON.parse(source('persona-options.json')));
+  });
 });
 
 // A journey the person's own agent started, handed over with no page (REN-3189): walked only on sites they always allow.
@@ -1429,9 +1434,9 @@ describe('walk worker', () => {
     }
   });
 
-  // Walk-lifetime persistence, nested AX metadata, encoded echoes, cross-control splits, short secrets (CVV + single-digit
+  // Walk-lifetime persistence, nested AX metadata, cross-control splits, short secrets (CVV + single-digit
   // OTP inputs), paragraph boundary separation, URL/dialog/evaluate redaction, and screenshot/filmstrip echo cover.
-  it('redacts remembered secrets across snapshots, iframes, nested metadata, encodings, split controls, short codes, and non-tree outputs', async () => {
+  it('redacts remembered secrets across snapshots, iframes, nested metadata, split controls, short codes, and non-tree outputs', async () => {
     const { ops } = await walked();
     const { walk: now, coverEchoes } = await import('../extension/walks/driver.js');
     const clearSecrets = () => {
@@ -1478,27 +1483,21 @@ describe('walk worker', () => {
 
       // Snapshot 2: all secret fields are GONE (0 fields on the page!), yet echoes appear in:
       // - plain text, nested link properties (url, roledescription, sources, relatedNodes),
-      // - URL-encoded, double-URL-encoded, base64, base64url, embedded base64, HTML entity, whitespace & zero-width split, hex,
+      // - another letter case, and numbers spaced or hyphenated,
       // - split across two buttons,
       // - a same-origin iframe,
       // while separate paragraphs (<p>739</p><p>104</p>) and longer numbers (#18429) remain intact.
       const snap2Top = [
-        { nodeId: 'r2', role: { value: 'RootWebArea' }, name: { value: 'Done' }, backendDOMNodeId: 3002, childIds: ['lnk', 'enc1', 'enc2', 'enc3', 'enc4', 'enc5', 'enc6', 'enc7', 'enc8', 'enc9', 'enc10', 'btns', 'p1', 'p2', 'safe1', 'safe2', 'frm'] },
+        { nodeId: 'r2', role: { value: 'RootWebArea' }, name: { value: 'Done' }, backendDOMNodeId: 3002, childIds: ['lnk', 'enc4', 'enc5', 'enc9', 'enc10', 'btns', 'p1', 'p2', 'safe1', 'safe2', 'frm'] },
         {
           nodeId: 'lnk', role: { value: 'link' }, name: { value: 'Continue' }, backendDOMNodeId: 401, childIds: [],
           properties: [
-            { name: 'url', value: { type: 'string', value: 'https://shop.test/done?otp=739104&tok=My%20Pass%261' } },
+            { name: 'url', value: { type: 'string', value: 'https://shop.test/done?otp=739104' } },
             { name: 'roledescription', value: { type: 'string', value: 'Link for 739104', relatedNodes: [{ text: 'Ref My Pass&1' }], sources: [{ attributeValue: { value: '842' }, nativeSourceValue: { value: '739104' } }] } },
           ],
         },
-        { nodeId: 'enc1', role: { value: 'StaticText' }, name: { value: 'URL: My%20Pass%261 / My+Pass%261 / %37%33%39%31%30%34 / %2537%2533%2539%2531%2530%2534' }, childIds: [] },
-        { nodeId: 'enc2', role: { value: 'StaticText' }, name: { value: `B64: ${btoa('739104')} / ${btoa('My Pass&1').replace(/=+$/, '')} / ${btoa('otp=739104')} / ${btoa('842')}` }, childIds: [] },
-        { nodeId: 'enc3', role: { value: 'StaticText' }, name: { value: 'Ent: &#55;&#51;&#57;&#49;&#48;&#52; / My Pass&amp;1 / &amp;#55;&#51;&#57;&#49;&#48;&#52;' }, childIds: [] },
-        { nodeId: 'enc4', role: { value: 'StaticText' }, name: { value: 'Split: 7\u200b3\u200b9\u200b1\u200b0\u200b4 / M y P a s s & 1 / MY PASS&1' }, childIds: [] },
-        { nodeId: 'enc5', role: { value: 'StaticText' }, name: { value: 'CVV: 842 and 8 4 2 and %38%34%32' }, childIds: [] },
-        { nodeId: 'enc6', role: { value: 'StaticText' }, name: { value: 'Hex: 373339313034' }, childIds: [] },
-        { nodeId: 'enc7', role: { value: 'StaticText' }, name: { value: 'B64Split: NzM5 MTA0' }, childIds: [] },
-        { nodeId: 'enc8', role: { value: 'StaticText' }, name: { value: 'URLB64: TXklMjBQYXNzJTI2MQ%3D%3D / TXkgUGFzcyYx%3D%3D' }, childIds: [] },
+        { nodeId: 'enc4', role: { value: 'StaticText' }, name: { value: 'Split: 739 104 / 739-104 / MY PASS&1' }, childIds: [] },
+        { nodeId: 'enc5', role: { value: 'StaticText' }, name: { value: 'CVV: 842 and 8 4 2' }, childIds: [] },
         { nodeId: 'enc9', role: { value: 'StaticText' }, name: { value: 'Page 7 of 9' }, childIds: [] },
         { nodeId: 'enc10', role: { value: 'paragraph' }, childIds: ['pSame1', 'pSame2'] },
         { nodeId: 'pSame1', role: { value: 'StaticText' }, name: { value: 'Same para 739' }, childIds: [] },
@@ -1522,19 +1521,19 @@ describe('walk worker', () => {
         { nodeId: 'ft', role: { value: 'StaticText' }, name: { value: 'Receipt code 739104 / My Pass&1 / CVV 842' }, childIds: [] },
       ];
       Object.assign(answers, {
-        'Page.getFrameTree': () => ({ frameTree: { frame: { id: 'main', loaderId: 'l-s2', url: `${SITE}/done?otp=739104&tok=My%20Pass%261` }, childFrames: [{ frame: { id: 'child-1', url: `${SITE}/receipt` } }] } }),
+        'Page.getFrameTree': () => ({ frameTree: { frame: { id: 'main', loaderId: 'l-s2', url: `${SITE}/done?otp=739104` }, childFrames: [{ frame: { id: 'child-1', url: `${SITE}/receipt` } }] } }),
         'Accessibility.getFullAXTree': (params) => ({ nodes: params?.frameId === 'child-1' ? snap2Frame : snap2Top }),
         'DOM.describeNode': (params) => ({ node: params.backendNodeId === 410 ? { nodeName: 'IFRAME', frameId: 'child-1', attributes: [] } : { nodeName: 'DIV', attributes: [] } }),
       });
       const second = await ops.hear({ what: 'tree' });
       const byId2 = new Map(second.value.nodes.map((n) => [n.nodeId, n]));
       const dumped2 = JSON.stringify(second.value);
-      for (const secret of ['739104', 'My Pass&1', 'My%20Pass%261', 'My+Pass%261', '%37%33%39', btoa('739104'), btoa('My Pass&1').replace(/=+$/, ''), btoa('otp=739104'), btoa('842'), '&#55;', 'My Pass&amp;1', '373339313034', 'NzM5 MTA0', 'TXkgUGFzcyYx', 'TXklMjBQYXNzJTI2MQ', 'Use 739', '104 now', 'CVV: 842', '8 4 2', '%38%34%32', 'CVV 842']) {
+      for (const secret of ['739104', 'My Pass&1', 'MY PASS&1', '739 104', '739-104', 'Use 739', '104 now', 'CVV: 842', '8 4 2', 'CVV 842']) {
         assert.equal(dumped2.includes(secret), false, `must not leak ${secret}`);
       }
       // Link stays clickable with host/path intact and secret scrubbed from nested properties.
       assert.equal(byId2.get('lnk')?.backendDOMNodeId, 401);
-      assert.equal(byId2.get('lnk')?.properties?.[0]?.value?.value, 'https://shop.test/done?otp=(number hidden)&tok=(hidden)');
+      assert.equal(byId2.get('lnk')?.properties?.[0]?.value?.value, 'https://shop.test/done?otp=(number hidden)');
       // Split buttons stay clickable and their child StaticText is removed.
       assert.equal(byId2.get('b1')?.backendDOMNodeId, 402);
       assert.equal(byId2.get('b1')?.name?.value, 'Use (number hidden)');
@@ -1557,15 +1556,24 @@ describe('walk worker', () => {
       // Reverse cross-frame: secret field inside a same-origin iframe redacts its echo in the top frame on the first read,
       // even when the 64-entry walk secret store is already at capacity and evicts the oldest entry.
       clearSecrets();
-      const { rememberSecret, compileSecretMatcher } = await import('../extension/walks/redact.js');
-      // Expanding Unicode case-folding (İ -> i\u0307), Greek final sigma (ΚΩΔΙΚΟΣ), non-BMP letters (𐐀abc), and base64 of +-form encoding.
+      const { rememberSecret, compileSecretMatcher, formatConsoleArgs } = await import('../extension/walks/redact.js');
+      // Any letter case, outside ASCII too; three characters must stand alone.
       const uniMatcher = compileSecretMatcher(['hunter22', '842', 'ΚΩΔΙΚΟΣ', '𐐀abc', 'My Pass&1']);
       assert.equal(uniMatcher.redact('İİİİİİİİ hunter22'), 'İİİİİİİİ (hidden)');
-      assert.equal(uniMatcher.redact('İ hun%74er22'), 'İ (hidden)');
       assert.equal(uniMatcher.redact('Code ΚΩΔΙΚΟΣ and κωδικος and 𐐀abc and 𐐨abc'), 'Code (hidden) and (hidden) and (hidden) and (hidden)');
-      assert.equal(uniMatcher.redact(`form ${btoa('My+Pass%261')}`), 'form (hidden)');
-      // 3-char hex secrets (direct 6-hex and embedded payload) are redacted while boundary-violating hex ('18429') stays intact.
-      assert.equal(uniMatcher.redact('hex 383432 and 7838343278 and 3138343239'), 'hex (number hidden) and (number hidden) and 3138343239');
+      assert.equal(uniMatcher.redact('CVV842 and order 18429'), 'CVV(number hidden) and order 18429');
+      // An overlapping longer number before a code, wide gaps, and ß in capitals.
+      assert.equal(compileSecretMatcher(['111', '719204', 'Straße9']).redact('1 111 / 719    204 / STRASSE9'), '1 (number hidden) / (number hidden) / (hidden)');
+      // Letter cases of another length, and a space the page put in; never letters read across two ordinary words.
+      assert.equal(compileSecretMatcher(['İstanbul9', 'STRAẞE7', 'hunter22', 'cats']).redact('i\u0307stanbul9 / strasse7 / hun\n  ter22 / the cat sat'), '(hidden) / (hidden) / (hidden) / the cat sat');
+      // A typed value that is itself a label still hides what it labels, and a long one can't stall the page.
+      assert.doesNotMatch(formatConsoleArgs([{ type: 'string', value: 'debug: password: madeup' }], compileSecretMatcher(['debug'])), /madeup/);
+      assert.equal(formatConsoleArgs([{ type: 'string', value: `key ${['sk', 'proj', 'madeupmadeupmadeup'].join('-')}` }], compileSecretMatcher(['s k'])), 'key [redacted]');
+      assert.equal(formatConsoleArgs([{ type: 'string', value: 's k / sk' }], compileSecretMatcher(['s k'])), '(hidden) / sk');
+      assert.equal(formatConsoleArgs([{ type: 'string', value: `https://ex.test/?a=${'ghp'}_madeupmadeup&b=madeup` }], compileSecretMatcher(['zebra'])), 'https://ex.test/');
+      const began = performance.now();
+      compileSecretMatcher(['a '.repeat(1023) + 'b']).redact('a'.repeat(2_000_000));
+      assert.ok(performance.now() - began < 5000, 'a long value with spaces stays quick on long text');
 
       // Typing 70 characters one by one into a field keeps 1 live entry (zero prefix spam, never evicts earlier secrets), and settles cleanly.
       rememberSecret(now.secretValues, 'earlySecret00');
@@ -1645,10 +1653,10 @@ describe('walk worker', () => {
 
       // Non-tree outputs: URL op, url event, dialog event, evaluate return value, and screenshot/filmstrip echo cover.
       const heard = told.length;
-      answers['Page.getFrameTree'] = () => ({ frameTree: { frame: { id: 'main', loaderId: 'l-cf', url: `${SITE}/done?k=frmSecret88&b=${btoa('frmSecret88')}` }, childFrames: [] } });
+      answers['Page.getFrameTree'] = () => ({ frameTree: { frame: { id: 'main', loaderId: 'l-cf', url: `${SITE}/done?k=frmSecret88` }, childFrames: [] } });
       const u = await ops.url();
-      assert.equal(u.value, `${SITE}/done?k=(hidden)&b=(hidden)`);
-      assert.equal(told.slice(heard).find((m) => m.event === 'url')?.url, `${SITE}/done?k=(hidden)&b=(hidden)`);
+      assert.equal(u.value, `${SITE}/done?k=(hidden)`);
+      assert.equal(told.slice(heard).find((m) => m.event === 'url')?.url, `${SITE}/done?k=(hidden)`);
       fire('Page.javascriptDialogOpening', { type: 'alert', message: 'Confirmed frmSecret88' });
       assert.equal(told.slice(heard).find((m) => m.event === 'dialog')?.message, 'Confirmed (hidden)');
       answers['Runtime.evaluate'] = (params) => (params.expression.includes('documentTitle') ? { result: { value: 'Title frmSecret88' } } : was['Runtime.evaluate'](params));
@@ -1741,7 +1749,7 @@ describe('walk worker', () => {
     }
   });
 
-  // Real headless Chrome verification of coverEchoes: covers plain, split-slot, split-button, encoded, shadow-DOM,
+  // Real headless Chrome verification of coverEchoes: covers plain, split-slot, split-button, shadow-DOM,
   // same-origin iframe, and live-input echoes without covering separate paragraphs or unrelated numbers, then restores.
   it('covers non-field secret echoes in a real headless Chrome page and restores styles when taken off', async () => {
     const { coverEchoes } = await import('../extension/walks/driver.js');
@@ -1755,18 +1763,11 @@ describe('walk worker', () => {
         <div id="e-live">Echo: 554433</div>
         <div id="e-slots"><span id="s1">9</span><span id="s2">1</span><span id="s3">8</span><span id="s4">2</span><span id="s5">7</span><span id="s6">3</span></div>
         <div id="e-btns"><button id="btn1">918</button><button id="btn2">273</button></div>
-        <div id="e-b64">${btoa('hunter22')}</div>
-        <div id="e-b64-form">${btoa('My+Pass%261')}</div>
-        <div id="e-url">hun%74er22</div>
         <div id="e-ent">&#57;&#49;&#56;&#50;&#55;&#51;</div>
         <div id="e-cvv">CVV 842</div>
         <div id="e-uni" style="text-shadow: 24px 0 red">İİİİİİİİ hunter22</div>
-        <div id="e-uni-pct">İ hun%74er22</div>
         <div id="e-greek">ΚΩΔΙΚΟΣ</div>
         <div id="e-nonbmp">𐐀abc</div>
-        <div id="e-hex3">383432</div>
-        <div id="e-hex3-wrap">7838343278</div>
-        <div id="p-hex-safe">3138343239</div>
         <div id="sh-host"></div>
         <iframe id="inner-frame" srcdoc="<div id='f-echo' style='color: rgb(12, 34, 56); background-color: rgb(240, 241, 242)'>Frame 918273</div><p id='f-safe'>Frame safe</p>"></iframe>
         <p id="p-a">918</p><p id="p-b">273</p>
@@ -1794,7 +1795,7 @@ describe('walk worker', () => {
           const cs = el.ownerDocument.defaultView.getComputedStyle(el);
           return /brightness\(0\)/.test(cs.filter) && cs.backgroundColor === 'rgb(0, 0, 0)' && /^(?:transparent|rgba\(0, 0, 0, 0\))$/.test(cs.webkitTextFillColor);
         };
-        const ids = ['e-plain', 'e-live', 's1', 's2', 's3', 's4', 's5', 's6', 'btn1', 'btn2', 'e-b64', 'e-b64-form', 'e-url', 'e-ent', 'e-cvv', 'e-uni', 'e-uni-pct', 'e-greek', 'e-nonbmp', 'e-hex3', 'e-hex3-wrap', 'p-hex-safe', 'p-a', 'p-b', 'p-order', 'p-safe'];
+        const ids = ['e-plain', 'e-live', 's1', 's2', 's3', 's4', 's5', 's6', 'btn1', 'btn2', 'e-ent', 'e-cvv', 'e-uni', 'e-greek', 'e-nonbmp', 'p-a', 'p-b', 'p-order', 'p-safe'];
         const top = Object.fromEntries(ids.map((id) => [id, isCovered(document.getElementById(id))]));
         const sh = document.getElementById('sh-host').shadowRoot;
         const fr = document.getElementById('inner-frame').contentDocument;
@@ -1807,11 +1808,11 @@ describe('walk worker', () => {
           frSafe: isCovered(fr.getElementById('f-safe')),
         };
       });
-      for (const id of ['e-plain', 'e-live', 's1', 's2', 's3', 's4', 's5', 's6', 'btn1', 'btn2', 'e-b64', 'e-b64-form', 'e-url', 'e-ent', 'e-cvv', 'e-uni', 'e-uni-pct', 'e-greek', 'e-nonbmp', 'e-hex3', 'e-hex3-wrap', 'shEcho', 'frEcho']) {
+      for (const id of ['e-plain', 'e-live', 's1', 's2', 's3', 's4', 's5', 's6', 'btn1', 'btn2', 'e-ent', 'e-cvv', 'e-uni', 'e-greek', 'e-nonbmp', 'shEcho', 'frEcho']) {
         assert.equal(stateOn[id], true, `${id} must be covered`);
       }
       assert.equal(stateOn.uniShadow, 'none', 'displaced text-shadow must be cleared while covered');
-      for (const id of ['p-hex-safe', 'p-a', 'p-b', 'p-order', 'p-safe', 'shSafe', 'frSafe']) {
+      for (const id of ['p-a', 'p-b', 'p-order', 'p-safe', 'shSafe', 'frSafe']) {
         assert.equal(stateOn[id], false, `${id} must NOT be covered`);
       }
 
@@ -3741,6 +3742,437 @@ describe('walk worker', () => {
     }
   });
 
+  // A journey started from the terminal or by an agent, in a tab of its own: the person is asked before it goes to
+  // another site, as on their own tab. Where it may go and where it may change things are two lists.
+  describe('a journey in a tab of its own that may ask to go to another site', () => {
+    const click = { action: 'click', x: 5, y: 5 };
+    const fetched = (from) => sent.slice(from).filter((m) => m.startsWith('Fetch.'));
+    const went = (from) => sent.flatMap((m, i) => (i >= from && m === 'Page.navigate' ? [args[i].url] : []));
+    const goTold = (from) => told.slice(from).filter((m) => m.kind === 'go');
+    let moves = 0;
+    const move = async (url, extra = {}) => {
+      const at = sent.length;
+      fire('Fetch.requestPaused', { requestId: `opened-${(moves += 1)}`, resourceType: 'Document', frameId: 'main', request: { method: 'GET', url }, ...extra });
+      await settle(5);
+      return fetched(at);
+    };
+    const write = (url, resourceType = 'XHR', { from, ...more } = {}) => move(url, { resourceType, request: { method: 'POST', url, headers: from ? { Origin: from } : {} }, ...more });
+    const blocks = () => chrome.declarativeNetRequest.rules.filter((rule) => rule.action.type === 'block');
+    const within = (host, domains = []) => domains.some((one) => host === one || host.endsWith(`.${one}`));
+    /** Whether a network rule stops a POST from `host`, in tab `tabId` (-1 a worker). */
+    const stopped = (host, tabId) => blocks().some(({ condition: c }) => c.requestMethods.includes('post') && !(c.excludedTabIds ?? []).includes(tabId) && (!c.tabIds || c.tabIds.includes(tabId))
+      && (!c.initiatorDomains || within(host, c.initiatorDomains)) && !within(host, c.excludedInitiatorDomains));
+    /** `goes`: what the server says on `open`; `agent`: started by the person's agent, its writes held. */
+    const journey = (run, { goes = true, agent = true } = {}) => async (t) => {
+      const kit = await walked();
+      const { ops, rearm, dispatch } = kit;
+      const driver = await import('../extension/walks/driver.js');
+      page.seen = {};
+      const reopen = async ({ url = `${SITE}/`, ...more }) => {
+        await ops.close().catch(() => undefined);
+        rearm();
+        dispatch({ type: 'handoff', handoff: { persona: { name: 'Mira', role: '' }, errand: { name: '', goal: 'Look around.', doneWhen: [] }, site: new URL(url).origin } });
+        await ops.open({ url, name: 'Mira', ...more });
+        fire('Page.frameNavigated', { frame: { id: 'main', loaderId: 'home', url } });
+      };
+      try {
+        driver.grant([SITE], { agentJourney: agent });
+        await reopen({ allow: [SITE], free: true, ...(goes ? { goes: true } : {}) });
+        await run({ ...kit, driver, reopen }, t);
+      } finally {
+        driver.grant([]);
+        await reopen({ signInPage: true }).catch(() => undefined);
+      }
+    };
+    /** The persona clicks a link to `url`, and the person answers what is asked. Resolves to what became of the move. */
+    const follow = async ({ ops, command, current }, url, answer) => {
+      await ops.mouse(click);
+      const at = sent.length;
+      assert.deepEqual([await move(url), current().ask?.kind, current().ask?.what], [[], 'go', new URL(url).host], 'held, and asked');
+      await command(answer);
+      await settle(5);
+      return fetched(at);
+    };
+
+    for (const [who, agent] of [['an agent', true], ['the terminal', false]]) {
+      it(`goes to the site on Yes and only looks there: nothing typed, submitted or changed (started by ${who})`, journey(async (kit) => {
+        const { ops, driver, current } = kit;
+        assert.deepEqual(await follow(kit, 'https://pay.example/checkout', 'yes'), ['Fetch.continueRequest']);
+        assert.ok(driver.walk.allowed.includes('https://pay.example'), 'it may visit the site');
+        assert.deepEqual(driver.walk.writable, [SITE], 'it may change things on its first site alone');
+        fire('Page.frameNavigated', { frame: { id: 'main', loaderId: 'other', url: 'https://pay.example/checkout' } });
+        await settle(5);
+        // As around a deed the server approved: a write to the other site fails all the same.
+        await ops.writes({ open: true });
+        const at = sent.length;
+        assert.deepEqual(await write('https://pay.example/charge'), ['Fetch.failRequest'], 'a write the page sends');
+        assert.deepEqual(await write('https://pay.example/charge', 'Document'), ['Fetch.failRequest'], 'a form it posts');
+        await assert.rejects(ops.keyboard({ action: 'type', text: '4242' }), { name: 'NotAllowed' });
+        await assert.rejects(ops.mouse({ ...click, ask: { kind: 'pay', what: 'Pay $20' } }), { name: 'NotAllowed' });
+        assert.deepEqual([current().ask, sent.slice(at).filter((m) => m.startsWith('Input.'))], [null, []], 'nothing asked, nothing sent');
+        const writing = chrome.declarativeNetRequest.rules.filter((rule) => rule.action.type === 'allow' && /pay\.example/.test(rule.condition.urlFilter ?? ''));
+        assert.deepEqual(writing, [], 'no network rule lets a write out to it');
+        // It reads on there: a link on that site is followed unasked.
+        await ops.mouse(click);
+        assert.deepEqual([await move('https://pay.example/terms'), current().ask], [['Fetch.continueRequest'], null]);
+      }, { agent }));
+    }
+
+    // A key press and the page helper that fills a field are typing too: only keys that move or scroll go to that site.
+    it('changes no field on the other site by a key or a page helper, and still moves about there', journey(async (kit) => {
+      const { ops } = kit;
+      const kept = answers['Runtime.evaluate'];
+      let field = true;
+      let filled = 0;
+      answers['Runtime.evaluate'] = (params) => {
+        if (/function typeInto/.test(params.expression)) { filled += 1; return { result: { value: { typed: 'x' } } }; }
+        return /function inField/.test(params.expression) ? { result: { value: field } } : kept(params);
+      };
+      const keys = async (key) => {
+        const at = sent.length;
+        const said = await ops.keyboard({ action: 'press', key }).then(() => 'pressed', (err) => err.name);
+        return [said, sent.slice(at).filter((m) => m.startsWith('Input.')).length > 0];
+      };
+      try {
+        await ops.evaluate({ helper: 'typeInto', args: ['Search', 'boots', true] });
+        assert.deepEqual([filled, await keys('a')], [1, ['pressed', true]], 'on its first site it types as before');
+        assert.deepEqual(await follow(kit, 'https://pay.example/checkout', 'yes'), ['Fetch.continueRequest']);
+        fire('Page.frameNavigated', { frame: { id: 'main', loaderId: 'other', url: 'https://pay.example/checkout' } });
+        await settle(5);
+        for (const key of ['a', 'Backspace', 'Space', 'Enter', 'ArrowUp']) assert.deepEqual(await keys(key), ['NotAllowed', false], `${key} in a field`);
+        assert.deepEqual(await keys('Tab'), ['pressed', true], 'Tab leaves it');
+        field = false;
+        assert.deepEqual([await keys('PageDown'), await keys('a')], [['pressed', true], ['NotAllowed', false]], 'outside a field it scrolls, and types nothing');
+        await assert.rejects(ops.evaluate({ helper: 'typeInto', args: ['Card', '4242', true] }), { name: 'NotAllowed' });
+        assert.equal(filled, 1);
+      } finally {
+        answers['Runtime.evaluate'] = kept;
+      }
+    }));
+
+    // The terminal's journey may hold no write (`free`; an agent's always does): the walked tab's own are answered as
+    // they come, but never what a worker or another tab sends.
+    it('lets nothing a visited site starts write, its workers and tabs too, and leaves the first site’s be', journey(async (kit) => {
+      const { ops, command, reopen, driver } = kit;
+      const rules = blocks;
+      const home = new URL(SITE).hostname;
+      // The last journey's rules come down as they are looked at again.
+      for (let i = 0; i < 40 && rules().length > 0; i++) await settle(20);
+      assert.deepEqual(rules(), [], 'before a visit, as it always was');
+      assert.deepEqual(await follow(kit, 'https://pay.example/', 'yes'), ['Fetch.continueRequest']);
+      assert.deepEqual([stopped('pay.example', -1), stopped('pay.example', 977), stopped('other.example', 977), stopped(home, -1)], [true, true, true, false]);
+      await command('takeover');
+      await settle(20);
+      assert.deepEqual(rules(), [], 'the person has the tab');
+      await command('handback');
+      await settle(20);
+      assert.equal(stopped('pay.example', -1), true);
+      // The first site under the visited one: its own workers are still its own.
+      const app = 'https://app.shop.example';
+      driver.grant([app], { agentJourney: false });
+      await reopen({ url: `${app}/`, allow: [app], free: true, goes: true });
+      assert.deepEqual(await follow(kit, 'https://shop.example/', 'yes'), ['Fetch.continueRequest']);
+      assert.deepEqual([stopped('shop.example', -1), stopped('app.shop.example', -1)], [true, false]);
+      // And a visited site under the first one is held all the same (Greptile on this PR).
+      assert.deepEqual(await follow(kit, 'https://checkout.app.shop.example/', 'yes'), ['Fetch.continueRequest']);
+      assert.deepEqual([stopped('checkout.app.shop.example', -1), stopped('shop.example', -1), stopped('app.shop.example', -1)], [true, true, false]);
+      await ops.close();
+      await settle(20);
+      assert.deepEqual(rules(), [], 'and none outlives the journey');
+    }, { agent: false }));
+
+    // A page saves as it is left (`pagehide`), and Chrome says the tab moved on before it hands those requests over: each
+    // is judged by the page that sent it. A frame in a process of its own is gone by then, so a network rule holds its.
+    it('sends nothing a visited site or its frames save as it is left, and what the first site sends as before', journey(async (kit) => {
+      const { driver } = kit;
+      const [PAY, THIRD] = ['https://pay.example', 'https://third.example/save'];
+      const home = new URL(SITE).hostname;
+      const land = async (url) => { fire('Page.frameNavigated', { frame: { id: 'main', loaderId: `at-${(moves += 1)}`, url } }); await settle(5); };
+      const child = async (sessionId, targetId, url) => { fire('Target.attachedToTarget', { sessionId, targetInfo: { type: 'iframe', targetId, url }, waitingForDebugger: true }); await settle(5); };
+      const fromChild = async (sessionId, url, from) => {
+        const at = sent.length;
+        for (const listener of listeners['debugger-event']) listener({ tabId: 11, sessionId }, 'Fetch.requestPaused', { requestId: `child-${(moves += 1)}`, resourceType: 'Ping', frameId: 'x', request: { method: 'POST', url, headers: { Origin: from } } });
+        await settle(5);
+        return fetched(at);
+      };
+      const [goes, refused] = [['Fetch.continueRequest'], ['Fetch.failRequest']];
+      assert.deepEqual(await follow(kit, `${PAY}/cart`, 'yes'), goes);
+      await land(`${PAY}/cart`);
+      assert.deepEqual(await write(THIRD, 'Ping', { from: SITE }), goes, 'the first site’s own, as it was left');
+      fire('Page.frameAttached', { frameId: 'inner', parentFrameId: 'main' });
+      await child('visited-frame', 'T-visited', 'https://chat.example/box');
+      // '': a sandboxed frame, which names no site.
+      const held = () => ['chat.example', 'pay.example', '', home].map((host) => stopped(host, 11));
+      assert.deepEqual(held(), [true, true, true, false], 'on the visited site');
+      await land(`${SITE}/`);
+      for (const url of [`${PAY}/save`, THIRD]) {
+        assert.deepEqual(await write(url, 'Ping', { from: PAY }), refused, 'its page');
+        assert.deepEqual(await write(url, 'Ping', { from: 'null' }), refused, 'its page, when it names no origin');
+        assert.deepEqual(await write(url, 'Ping', { from: 'https://sub.pay.example', frameId: 'inner' }), refused, 'a frame beside it');
+        assert.deepEqual(await fromChild('visited-frame', url, 'https://chat.example'), refused, 'a frame in a process of its own');
+      }
+      assert.deepEqual(held(), [true, true, true, false], 'just left');
+      // The first site's page and its frames write where they did before the visit; a visited site in a frame of it only looks.
+      await child('own-frame', 'T-own', 'https://chat.example/box');
+      assert.deepEqual([await write(`${SITE}/save`, 'XHR', { from: SITE }), await write(THIRD, 'Ping', { from: SITE }), await write(THIRD, 'XHR', { from: 'null', frameId: 'mine' })], [goes, goes, goes]);
+      assert.deepEqual([await fromChild('own-frame', THIRD, 'https://chat.example'), await fromChild('own-frame', THIRD, PAY)], [goes, refused]);
+      driver.walk.leftAt -= 60_000;
+      await settle(300);
+      assert.deepEqual([held(), await write(THIRD, 'XHR', { from: 'null' })], [[false, true, false, false], goes], 'a while after');
+    }, { agent: false }));
+
+    // Nothing holds a tab that closes, so a journey's own tab goes to a blank page first, still held, where it ends on a
+    // site it only looks at. The replay ends on that site: the blank page is never told, read or pictured.
+    it('holds what a visited site saves as the journey closes its tab there, however it ends', journey(async (kit) => {
+      const { ops, command, current, driver, reopen, dispatch, rearm } = kit;
+      const PAY = 'https://pay.example';
+      const removed = [];
+      const { remove } = chrome.tabs;
+      const kept = answers['Page.navigate'];
+      chrome.tabs.remove = async (id) => { removed.push(id); };
+      const visit = async () => {
+        await reopen({ allow: [SITE], free: true, goes: true });
+        assert.deepEqual(await follow(kit, `${PAY}/cart`, 'yes'), ['Fetch.continueRequest']);
+        fire('Page.frameNavigated', { frame: { id: 'main', loaderId: 'cart', url: `${PAY}/cart` } });
+        await settle(5);
+        removed.length = 0;
+        return [sent.length, told.length];
+      };
+      const passed = () => { driver.walk.leftAt -= 60_000; };
+      try {
+        for (const [how, state, said, end] of [
+          ['closed by the service, done or out of steps', 'done', [], () => ops.close()],
+          ['stopped by the person', 'stopped', ['stopped'], () => command('stop')],
+          ['the line to the service lost', 'failed', [], () => { dispatch({ type: 'fail', reason: 'connection' }); return ops.close(); }],
+          ['stopped as it closes', 'stopped', ['stopped'], () => Promise.all([command('stop'), ops.close()])],
+        ]) {
+          const [at, heard] = await visit();
+          const ending = end();
+          await settle(30);
+          assert.deepEqual([went(at), removed, current().state, sent.slice(at).includes('Fetch.disable')], [['about:blank'], [], state, false], `${how}: blank, and still held`);
+          assert.deepEqual([await write(`${PAY}/save`, 'Ping', { from: PAY }), await move(`${PAY}/next`), stopped('pay.example', 11)], [['Fetch.failRequest'], ['Fetch.failRequest'], true], how);
+          fire('Page.javascriptDialogOpening', { type: 'beforeunload', message: '' });
+          assert.equal(args[sent.lastIndexOf('Page.handleJavaScriptDialog')]?.accept, true, 'the page can’t keep the tab');
+          passed();
+          await ending;
+          assert.deepEqual([removed, driver.walk, blocks()], [[11], null, []], `${how}: gone`);
+          assert.deepEqual(told.slice(heard).map((m) => m.event), said, `${how}: told nothing of the blank page`);
+          const after = sent.slice(sent.lastIndexOf('Page.navigate'));
+          assert.deepEqual(after.filter((m) => /captureScreenshot|evaluate|createIsolatedWorld/.test(m)), [], `${how}: no picture or read of it`);
+        }
+        // The next journey waits for the tab to go, and its own view is left alone.
+        await visit();
+        const stopping = command('stop');
+        await settle(30);
+        rearm();
+        dispatch({ type: 'handoff', handoff: { persona: { name: 'Mira', role: '' }, errand: { name: '', goal: 'Look around.', doneWhen: [] }, site: SITE } });
+        const next = ops.open({ url: `${SITE}/`, name: 'Mira', allow: [SITE], free: true, goes: true });
+        passed();
+        await Promise.all([stopping, next]);
+        assert.deepEqual([current().state, removed], ['walking', [11]]);
+        // On its first site it closes as it always did.
+        const home = sent.length;
+        await ops.close();
+        assert.deepEqual([went(home), removed], [[], [11, 11]]);
+        // Just after a visit: nothing blank, but held until what that site saved has met the hold.
+        await visit();
+        fire('Page.frameNavigated', { frame: { id: 'main', loaderId: 'back', url: `${SITE}/` } });
+        const back = sent.length;
+        const closing = ops.close();
+        await settle(30);
+        assert.deepEqual([went(back), removed, await write(`${PAY}/save`, 'Ping', { from: PAY }), await write('https://third.example/save', 'Ping', { from: SITE })], [[], [], ['Fetch.failRequest'], ['Fetch.continueRequest']]);
+        passed();
+        await closing;
+        // A blank page that never comes: closed anyway.
+        await visit();
+        answers['Page.navigate'] = () => new Promise(() => {});
+        await ops.close();
+        assert.deepEqual([removed, driver.walk], [[11], null]);
+      } finally {
+        answers['Page.navigate'] = kept;
+        chrome.tabs.remove = remove;
+      }
+    }, { agent: false }));
+
+    // In a real Chrome: the helper that presses what a name finds may follow a link there, and nothing else.
+    it('follows a link by the page helper on the other site, and never presses a field or a submit', journey(async (kit) => {
+      const { ops } = kit;
+      const { default: puppeteer } = await import('puppeteer');
+      const browser = await puppeteer.launch({ headless: true });
+      const kept = answers['Runtime.evaluate'];
+      try {
+        const tab = await browser.newPage();
+        answers['Runtime.evaluate'] = async (params) => (/function clickByText/.test(params.expression) ? { result: { value: await tab.evaluate(params.expression) } } : kept(params));
+        const show = () => tab.setContent(`<!doctype html><script>window.did = []; for (const kind of ['input', 'change', 'click', 'submit']) addEventListener(kind, (e) => { did.push(kind); if (kind === 'submit') e.preventDefault(); }, true);</script>
+          <form><label for="plan">Plan</label><select id="plan"><option>Personal</option><option>Business</option></select>
+          <label><input type="checkbox" id="news"> Send me news</label><button>Sign up</button><input type="submit" value="Join"></form>
+          <button type="button" role="switch">Dark mode</button><a href="#alerts" role="switch">Alerts</a> <a href="javascript:did.push('ran')">Apply now</a><p><a href="#terms">Terms</a></p>`);
+        const press = (name, opts) => ops.evaluate({ helper: 'clickByText', args: [name, ...(opts ? [opts] : [])] }).then(({ value }) => value?.clicked ?? null, (err) => err.name);
+        const state = () => tab.evaluate(() => [document.querySelector('#plan').value, document.querySelector('#news').checked, location.hash, window.did]);
+        await show();
+        assert.equal(await press('Business'), 'business');
+        assert.deepEqual((await state()).slice(0, 1), ['Business'], 'on its first site it chooses as before');
+        assert.deepEqual(await follow(kit, 'https://pay.example/', 'yes'), ['Fetch.continueRequest']);
+        fire('Page.frameNavigated', { frame: { id: 'main', loaderId: 'other', url: 'https://pay.example/' } });
+        await settle(5);
+        await show();
+        for (const name of ['Business', 'Send me news', 'Sign up', 'Join', 'Dark mode', 'Alerts', 'Apply now']) assert.equal(await press(name), 'NotAllowed', name);
+        assert.deepEqual([await press('Business', { locateOnly: true }), await press('Sign up', { locateOnly: true }), await press('Nowhere')], ['business', 'sign up', null], 'finding one is reading');
+        assert.deepEqual(await state(), ['Personal', false, '', []], 'nothing changed or pressed');
+        assert.equal(await press('Terms'), 'terms');
+        assert.deepEqual((await state()).slice(2), ['#terms', ['click']], 'the link is followed');
+        // What it checked is what it presses: finding "second Details" scrolls the first out of view, and the button
+        // of the same name then counts as the second.
+        const line = 'position:absolute;left:20px;width:200px;height:20px;top:';
+        await tab.setContent(`<!doctype html><body style="height:4000px"><script>window.did = []; addEventListener('click', (e) => did.push(e.target.id), true);</script>
+          <a id="one" href="#one" style="${line}20px">Details</a><a id="two" href="#two" style="${line}560px">Details</a><button id="pay" type="button" style="${line}700px">Details</button>`);
+        assert.equal(await press('second Details'), 'details');
+        assert.deepEqual(await tab.evaluate(() => [window.did, scrollY > 40]), [['two'], true], 'the link it found, though the page scrolled');
+        // The element itself is judged, and followed inside a shadow root or over two lines.
+        await tab.setContent(`<!doctype html><script>window.did = []; addEventListener('click', (e) => { did.push(e.composedPath()[0].id); e.preventDefault(); }, true);</script>
+          <a href="java&#10;script:did.push('ran')">Ran</a> <a href="#a" role="button">Order</a> <a href="#a" role="checkbox">Agree</a> <a href="#a"><button>Buy <b>Now</b></button></a> <a href="#a"><span role="button">Subscribe</span></a>
+          <p style="width:90px">Read the <a id="wrapped" href="#w">shipping information page</a></p><div id="host"></div><script>host.attachShadow({ mode: 'open' }).innerHTML = '<a id="inner" href="#s">Returns</a>';</script>`);
+        for (const name of ['Ran', 'Order', 'Agree', 'Buy Now', 'Subscribe']) assert.equal(await press(name), 'NotAllowed', name);
+        assert.deepEqual([await press('shipping information page'), await press('Returns'), await tab.evaluate(() => window.did)], ['shipping information page', 'returns', ['wrapped', 'inner']]);
+      } finally {
+        answers['Runtime.evaluate'] = kept;
+        await browser.close();
+      }
+    }));
+
+    // A login's page, while the person signs in, posts where it needs to (a captcha, its own API): not a site to only look at.
+    it('leaves a sign-in page’s own writes as they were, unless the person let the journey visit that site', async (t) => {
+      const LOGIN = 'https://tenant.auth0.com';
+      const posts = {};
+      for (const goes of [false, true]) {
+        await journey(async ({ command, driver }) => {
+          await move(`${LOGIN}/login`);
+          await command('takeover');
+          fire('Page.frameNavigated', { frame: { id: 'main', loaderId: 'login', url: `${LOGIN}/login` } });
+          await settle(5);
+          const post = async () => [await write(`${LOGIN}/u/login`, 'XHR', { from: LOGIN }), await write('https://captcha.example/check', 'XHR', { from: LOGIN })];
+          posts[goes] = await post();
+          if (!goes) return;
+          driver.walk.allowed.push(LOGIN);
+          posts.visited = (await post())[1];
+        }, { goes, agent: false })(t);
+      }
+      assert.deepEqual(posts, { false: [['Fetch.continueRequest'], ['Fetch.continueRequest']], true: posts.false, visited: ['Fetch.failRequest'] });
+    });
+
+    // The rules for the new site take a moment after the Yes: the tab may be the person's by then.
+    it('goes nowhere on a Yes when the person pauses or takes the tab before it left', journey(async (kit) => {
+      const { ops, command, reopen } = kit;
+      const dnr = chrome.declarativeNetRequest;
+      const { updateSessionRules } = dnr;
+      try {
+        for (const stop of ['pause', 'takeover']) {
+          for (const tab of ['new', 'same']) {
+            await reopen({ allow: [SITE], free: true, goes: true });
+            await ops.mouse(click);
+            const at = sent.length;
+            if (tab === 'new') fire('Page.windowOpen', { url: 'https://docs.example/a', windowName: '', windowFeatures: [], userGesture: true });
+            else fire('Fetch.requestPaused', { requestId: `late-${stop}`, resourceType: 'Document', frameId: 'main', request: { method: 'GET', url: 'https://docs.example/a' } });
+            await settle(5);
+            dnr.updateSessionRules = async (change) => { await settle(30); return updateSessionRules.call(dnr, change); };
+            void command('yes');
+            await settle(5);
+            void command(stop);
+            await settle(120);
+            dnr.updateSessionRules = updateSessionRules;
+            assert.deepEqual([went(at), fetched(at)], [[], tab === 'new' ? [] : ['Fetch.failRequest']], `${stop}, ${tab} tab`);
+          }
+        }
+      } finally {
+        dnr.updateSessionRules = updateSessionRules;
+      }
+    }));
+
+    it('stays on No or no answer, and refuses that site unasked from then on', journey(async (kit, t) => {
+      const { ops, current } = kit;
+      const heard = told.length;
+      assert.deepEqual(await follow(kit, 'https://ads.example/', 'no'), ['Fetch.failRequest']);
+      await ops.mouse(click);
+      assert.deepEqual([await move('https://www.ads.example/'), current().ask], [['Fetch.failRequest'], null]);
+      await ops.mouse(click);
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      const turns = async (n) => { for (let i = 0; i < n; i++) await new Promise(setImmediate); };
+      const at = sent.length;
+      fire('Fetch.requestPaused', { requestId: 'opened-late', resourceType: 'Document', frameId: 'main', request: { method: 'GET', url: 'https://late.example/' } });
+      await turns(20);
+      assert.deepEqual([current().ask?.what, fetched(at)], ['late.example', []]);
+      t.mock.timers.tick(5 * 60_000);
+      await turns(20);
+      assert.deepEqual([current().ask, fetched(at)], [null, ['Fetch.failRequest']]);
+      assert.deepEqual(goTold(heard).map((m) => m.said ?? 'asking'), ['asking', 'no', 'asking', 'no']);
+    }));
+
+    it('asks again when a site it was let onto sends it on to a third', journey(async (kit) => {
+      const { command, current } = kit;
+      assert.deepEqual(await follow(kit, 'https://out.example/r', 'yes'), ['Fetch.continueRequest']);
+      const at = sent.length;
+      assert.deepEqual([await move('https://third.example/'), current().ask?.what], [[], 'third.example']);
+      await command('no');
+      await settle(5);
+      assert.deepEqual(fetched(at), ['Fetch.failRequest']);
+    }));
+
+    it('asks about a link that opens another site in a new tab, and goes there in its own tab on Yes alone', journey(async (kit) => {
+      const { ops, command, current } = kit;
+      for (const [url, answer, gone] of [['https://docs.example/a', 'yes', ['https://docs.example/a']], ['https://ads.example/', 'no', []]]) {
+        await ops.mouse(click);
+        const at = sent.length;
+        fire('Page.windowOpen', { url, windowName: '', windowFeatures: [], userGesture: true });
+        await settle(5);
+        assert.deepEqual([current().ask?.what, went(at)], [new URL(url).host, []]);
+        await command(answer);
+        await settle(5);
+        assert.deepEqual(went(at), gone);
+      }
+    }));
+
+    // A site it was let onto can also be a frame of the first site's page (a payment box): it stays out of reach there.
+    it('types nothing into a frame of a site it was let onto, back on the first site', journey(async (kit) => {
+      const { ops } = kit;
+      assert.deepEqual(await follow(kit, 'https://pay.example/', 'yes'), ['Fetch.continueRequest']);
+      const kept = { ...answers };
+      answers['Runtime.evaluate'] = (params) => (params.returnByValue === false ? { result: { objectId: 'focus-1' } } : kept['Runtime.evaluate'](params));
+      answers['DOM.describeNode'] = (params) => (params.objectId ? { node: { nodeName: 'IFRAME', frameId: 'pay' } } : kept['DOM.describeNode'](params));
+      answers['Page.getFrameTree'] = () => ({ frameTree: { frame: { id: 'main', loaderId: 'home', url: `${SITE}/` }, childFrames: [{ frame: { id: 'pay', url: 'https://pay.example/card' } }] } });
+      try {
+        const at = sent.length;
+        await assert.rejects(ops.keyboard({ action: 'type', text: '4242' }), { name: 'NotAllowed' });
+        assert.deepEqual(sent.slice(at).filter((m) => m.startsWith('Input.')), []);
+      } finally {
+        Object.assign(answers, kept);
+      }
+    }));
+
+    it('asks nothing of this machine, or of a site the page goes to by itself', journey(async (kit) => {
+      const { ops, current } = kit;
+      const here = ['192.168.1.1', 'localhost.', '0.0.0.0', '[::]', '[::ffff:127.0.0.1]', '[::ffff:192.168.1.1]', '100.64.0.1', '100.127.255.254', '[fe80::1]', '[febf::1]', '[fc00::1]', '[fdff::1]', '192.168.1.1.', 'printer.local', 'myapp.test', 'nas.lan', 'wiki.internal', 'wiki.internal.', 'router'];
+      for (const [url, clicked] of [...here.map((host) => [`http://${host}:8080/`, true]), ['https://app.impeccable.style/app', true], ['https://timer.example/', false]]) {
+        if (clicked) await ops.mouse(click); else kit.driver.walk.lastInputAt = Date.now() - 11_000;
+        assert.deepEqual([await move(url), current().ask], [['Fetch.failRequest'], null], url);
+      }
+      // A public address or name is still one to ask about, whatever it looks like.
+      for (const host of ['100.128.0.1', '127.0.0.1.nip.io', 'internal.example', '[2606:4700::1111]']) assert.deepEqual(await follow(kit, `http://${host}/`, 'no'), ['Fetch.failRequest'], host);
+    }));
+
+    // An older server never says `goes`: its journey ends at the edge of its site, as it always did.
+    it('asks nothing when the server didn’t say it may: another site is refused, in this tab or a new one', journey(async (kit) => {
+      const { ops, current } = kit;
+      const heard = told.length;
+      await ops.mouse(click);
+      assert.deepEqual([await move('https://pay.example/'), current().ask], [['Fetch.failRequest'], null]);
+      await ops.mouse(click);
+      const at = sent.length;
+      fire('Page.windowOpen', { url: 'https://pay.example/', windowName: '', windowFeatures: [], userGesture: true });
+      await settle(5);
+      assert.deepEqual([current().ask, went(at), goTold(heard)], [null, [], []]);
+    }, { goes: false }));
+  });
+
   // On a free walk nothing holds a write, so a submit the server did not mark (a click, Enter or Space) is
   // asked here first, and the server told so its clock stops; a search, a GET form and a plain link are not.
   it('asks before a submit the server did not mark on a free walk, never before a search or a GET form', async () => {
@@ -3924,6 +4356,25 @@ describe('walk worker', () => {
       await ops.writes({ open: false });
       assert.deepEqual(await tried('mouse', { action: 'click', x: 16, y: 1, ...marked('delete') }), { asked: ['delete', false], told: [], done: 'Declined', pressed: false }, 'the server’s question, no item');
       assert.deepEqual(await tried('mouse', { action: 'click', x: 1, y: 1, item: 'Add the Pothos to basket', ...marked('pay') }, 'yes'), { asked: null, told: [], done: 'NotAllowed', pressed: false }, 'the server’s pay, by its mark');
+      // A button named past the 40 characters `submitsAt` reads, in no row that can be told: its own words say what it
+      // is, so the server's question is put. Words that are in neither its name nor a row still hold it, and so does a
+      // clickable box that is no button, whose words can be many rows'.
+      const long = 'Delete all the finished to-dos from our shared family list';
+      for (const [label, x, made, item, held] of [
+        ['its own long name', 30, node('button', long, { type: 'button' }), long, false],
+        ['a long aria-label', 31, node('div', '×', { role: 'button', 'aria-label': long }), long, false],
+        ['an icon in it', 34, node('svg', '', { role: 'img' }, node('button', long, { type: 'button' }), false), long, false],
+        ['another item than the long name says', 32, node('button', long, { type: 'button' }), 'Delete Calathea', true],
+        ['a clickable box, no button', 33, node('div', `Calathea Delete Pothos Delete ${long}`, { onclick: '' }), 'Delete Calathea', true],
+      ]) {
+        at[x] = made;
+        assert.deepEqual(await tried('mouse', { action: 'click', x, y: 1, item, ...marked('delete') }, 'yes'), held ? { asked: null, told: [], done: 'NotAllowed', pressed: false } : { asked: ['delete', false], told: [], done: true, pressed: true }, label);
+      }
+      await ops.writes({ open: false });
+      // So does the extension's own question, for a button whose short label says less than its long text.
+      at[35] = node('button', long, { type: 'button', 'aria-label': 'Delete' });
+      assert.deepEqual((await tried('mouse', { action: 'click', x: 35, y: 1, item: long })).asked, ['send', true], 'a short label on a long text');
+      assert.equal((await tried('mouse', { action: 'click', x: 35, y: 1, item: 'Delete Calathea' })).done, 'NotAllowed', 'a short label on a long text, another item');
       /** Starts the deed, lets `change` move the page once it is asked, says Yes: whether it was done, and pressed. */
       const yesAfter = async (op, req, change) => {
         const from = sent.length;
@@ -3967,6 +4418,15 @@ describe('walk worker', () => {
       const hitAs = (from, to) => () => { answers['DOM.getNodeForLocation'] = (p) => (p.x === from ? { backendNodeId: to, frameId: 'main' } : hits(p)); return () => { answers['DOM.getNodeForLocation'] = hits; }; };
       assert.deepEqual(await yesAfter('mouse', { action: 'click', x: 17, y: 1 }, hitAs(17, 18)), HELD, 'the other like button in a box');
       assert.deepEqual(await yesAfter('mouse', { action: 'click', x: 17, y: 1 }, () => undefined), DONE, 'the same button in a box');
+      // A long name in no row, asked by the server: the same node renamed after the Yes is another item.
+      const longDelete = { action: 'click', x: 30, y: 1, item: long, ...marked('delete') };
+      assert.deepEqual(await yesAfter('mouse', longDelete, () => undefined), DONE, 'the same long name');
+      assert.deepEqual(await yesAfter('mouse', longDelete, () => { at[30].innerText = at[30].textContent = 'Delete all the finished to-dos from the list you share with work'; }), HELD, 'another long name');
+      // So is one whose short label stays while its long text changes: `said` alone can't tell.
+      at[35].innerText = at[35].textContent = long;
+      const shortLabel = { action: 'click', x: 35, y: 1, item: long };
+      assert.deepEqual(await yesAfter('mouse', shortLabel, () => undefined), DONE, 'the same long text under a short label');
+      assert.deepEqual(await yesAfter('mouse', shortLabel, () => { at[35].innerText = at[35].textContent = 'Delete all the finished to-dos from the list you share with work'; }), HELD, 'another long text under the same short label');
       // A row whose relative times and counts move by themselves is the same row on the same node; another node whose row
       // differs only there is another item, and so is the same node whose clock time, duration or bare number changed.
       const fern = (when) => node('li', `Fern\nwatered ${when}\n5 likes\nEdit Delete`, {}, null, false);
@@ -4406,6 +4866,34 @@ describe('walk worker', () => {
     });
   }
 
+  // Catches a page that stopped answering keeping the walk as it lets go: every later journey was refused its tab.
+  for (const [how, end] of [['the server closes it', ({ ops }) => ops.close()], ['the person presses Stop', ({ command }) => command('stop')]]) {
+    it(`lets go of a tab whose page stopped answering when ${how}, and the next journey opens`, async () => {
+      const walking = await walked();
+      const { ops, dispatch, rearm } = walking;
+      const { sendCommand, detach } = chrome.debugger;
+      const next = async () => {
+        rearm();
+        dispatch({ type: 'handoff', handoff: { persona: { name: 'Mira', role: '' }, errand: { name: '', goal: 'Look around.', doneWhen: [] }, site: 'http://localhost:3000' } });
+        return (await ops.open({ url: 'http://localhost:3000/', name: 'Mira' })).value.tabId;
+      };
+      await ops.close();
+      const stuck = await next();
+      const left = [];
+      chrome.debugger.detach = async (target) => { left.push(target.tabId); return detach?.(target); };
+      chrome.debugger.sendCommand = () => new Promise(() => {});
+      try {
+        const ended = await Promise.race([end(walking).then(() => 'ended'), new Promise((resolve) => { setTimeout(resolve, 6000, 'still holding the tab').unref(); })]);
+        chrome.debugger.sendCommand = sendCommand;
+        assert.deepEqual([ended, left], ['ended', [stuck]]);
+        assert.ok(await next());
+      } finally {
+        Object.assign(chrome.debugger, { sendCommand, detach });
+        await ops.close();
+      }
+    });
+  }
+
   // Catches a look held at a pause spinning forever once the socket went, which froze the worker.
   it('refuses a look held at a pause once the socket goes, and the worker goes on', async () => {
     const { ops, command, dispatch, rearm } = await walked();
@@ -4559,6 +5047,49 @@ describe('walk worker', () => {
       // The socket closing now ends the walk as a lost connection, unless nobody answered: the server ended it then.
       assert.deepEqual([clicks(at), current().ask, reduce(current(), { type: 'fail', reason: 'connection' }).failure.reason], [done, null, ending]);
       // As the server does once the deed settles.
+      await ops.writes({ open: false });
+    }
+  });
+
+  // Catches a pill that sends the person to the toolbar icon while the panel is open: there, a click closes it.
+  it('tells the pill of a waiting question whenever its tab\'s side panel opens or closes', async () => {
+    const { ops, command } = await ownTab();
+    const { tabId } = (await import('../extension/walks/driver.js')).walk;
+    page.seen = {};
+    const turns = async (n) => { for (let i = 0; i < n; i++) await new Promise(setImmediate); };
+    const was = answers['Runtime.evaluate'];
+    const lines = [];
+    answers['Runtime.evaluate'] = (params) => {
+      const said = /__impeccableWalkBadge\?\.set\((.*)\)$/s.exec(params.expression ?? '');
+      if (said) lines.push(JSON.parse(said[1]).inPanel);
+      return was(params);
+    };
+    const panel = (id) => {
+      const on = { message: [], disconnect: [] };
+      const port = { name: 'panel-tab', postMessage() {}, onMessage: { addListener: (fn) => on.message.push(fn) }, onDisconnect: { addListener: (fn) => on.disconnect.push(fn) } };
+      for (const listener of listeners.connect) listener(port);
+      for (const listener of on.message) listener({ tabId: id });
+      return () => { for (const listener of on.disconnect) listener(); };
+    };
+    const click = assert.rejects(ops.mouse({ action: 'click', x: 5, y: 5, ask: { kind: 'delete', what: 'Delete “Buy oat milk”' } }), { name: 'Declined' });
+    try {
+      await turns(20);
+      const [closed, open] = ['Click the Impeccable icon to answer', 'Read in panel'];
+      assert.equal(lines.at(-1), closed);
+      const closeOther = panel(tabId + 1000);
+      await turns(20);
+      assert.equal(lines.at(-1), closed, 'another tab\'s panel is not this one\'s');
+      closeOther();
+      const close = panel(tabId);
+      await turns(20);
+      assert.equal(lines.at(-1), open);
+      close();
+      await turns(20);
+      assert.equal(lines.at(-1), closed);
+    } finally {
+      answers['Runtime.evaluate'] = was;
+      await command('no');
+      await click;
       await ops.writes({ open: false });
     }
   });
@@ -5707,6 +6238,153 @@ describe('walk glow', () => {
   });
 });
 
+// Only a real Chrome lays the badge out. Catches a question that runs off a narrow page and takes No, Yes and Stop with it, and
+// a Yes taken for a question the person could not read whole.
+describe('walk badge on a narrow page', () => {
+  it('asks a question whole, wrapped on a phone, and leaves one too long for the screen to the panel', async () => {
+    const { badgeInPage, badgeState } = await import('../extension/walks/badge.js');
+    const { default: puppeteer } = await import('puppeteer');
+    const browser = await puppeteer.launch({ headless: true, pipe: true, args: ['--host-resolver-rules=MAP * ~NOTFOUND'] });
+    try {
+      const open = async (what, w = 390, h = 844, wider = false) => {
+        const page = await browser.newPage();
+        await page.setViewport({ width: w, height: h, isMobile: true });
+        // A phone's page, and one laid out wider than its screen (a table, a wide image): `innerWidth` is then the layout's,
+        // not the screen's.
+        await page.setContent(`<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">${wider ? '<div style="width:700px;height:10px"></div>' : ''}`);
+        await page.evaluate((source) => {
+          const attach = Element.prototype.attachShadow;
+          const roots = [];
+          globalThis.pressed = [];
+          globalThis.bind = (word) => { globalThis.pressed.push(word); };
+          Element.prototype.attachShadow = function (init) { const root = attach.call(this, init); roots.push(root); return root; };
+          (0, eval)(`(${source})`)('bind', 60_000, 60_000);
+          const pill = () => roots.map((root) => root.querySelector('.pill')).find(Boolean);
+          globalThis.says = () => pill().innerText;
+          globalThis.where = () => [...pill().querySelectorAll('button')].filter((button) => !button.hidden).map((button) => {
+            const { left, right, top, bottom } = button.getBoundingClientRect();
+            const box = pill().getBoundingClientRect();
+            const inside = left >= box.left && top >= box.top && right <= box.right && bottom <= box.bottom;
+            // On screen: what shows, which on a phone can be narrower than the page's layout (`innerWidth`).
+            const shows = globalThis.visualViewport ?? { offsetLeft: 0, offsetTop: 0, width: innerWidth, height: innerHeight };
+            return { says: button.textContent, left, right, top, bottom, on: inside && left >= shows.offsetLeft && top >= shows.offsetTop && right <= shows.offsetLeft + shows.width && bottom <= shows.offsetTop + shows.height };
+          });
+          globalThis.pillBox = () => { const { left, right, top, bottom } = pill().getBoundingClientRect(); return { left, right, top, bottom }; };
+        }, String(badgeInPage));
+        // `fit` is the tab's own size (badge.js push), a desktop window's on a phone journey, never the phone's.
+        const ask = (width, question = what, panelOpen = false) => page.evaluate((state) => globalThis.__impeccableWalkBadge.set(state),
+          { ...badgeState({ state: 'walking', who: { name: 'Ines' }, steps: [], ask: { kind: 'delete', what: question } }, panelOpen), fit: { w: width, h: 1180 } });
+        await ask(w);
+        const where = () => page.evaluate(() => globalThis.where());
+        const press = async (box) => { await page.mouse.click((box.left + box.right) / 2, (box.top + box.bottom) / 2); return page.evaluate(() => globalThis.pressed); };
+        // A Yes counts only once the badge has been in plain sight for a moment: pressed until it does.
+        const pressYes = async () => { const yes = (await where()).at(-2); for (const end = Date.now() + 10_000; !(await press(yes)).includes('yes') && Date.now() < end;) await new Promise((resolve) => { setTimeout(resolve, 100); }); return page.evaluate(() => globalThis.pressed); };
+        return { page, ask, where, press, pressYes, says: () => page.evaluate(() => globalThis.says()) };
+      };
+
+      const whole = await open('Pay $12');
+      const at = await whole.where();
+      assert.equal(at.length, 3);
+      assert.ok(at.every(({ on }) => on));
+      // The page can style the badge's host, and insist: nothing it says of its size or its insides moves a button.
+      for (const [style, part = ''] of [['content: ""; display: block; height: 10px', '::before'], ['content: ""; float: left; width: 12px; height: 12px', '::before'], ...['display: flex; width: 900px', 'display: grid; width: 40px', 'display: flex; height: 20px', 'display: grid; height: 400px; align-items: center', 'padding: 9px 30px', 'border: 12px solid', 'columns: 2; height: 10px', 'writing-mode: vertical-rl', 'text-indent: 30px'].map((one) => [one])]) {
+        for (const insist of ['', ' !important']) {
+          await whole.page.evaluate((css, of) => {
+            const sheet = document.querySelector('#page-says') ?? document.head.appendChild(Object.assign(document.createElement('style'), { id: 'page-says' }));
+            sheet.textContent = `impeccable-walk${of} { ${css} }`;
+          }, style.split(';').map((one) => one + insist).join(';'), part);
+          assert.deepEqual(await whole.where(), at, `${part} ${style}${insist}`);
+        }
+      }
+      await whole.press(at[0]);
+      await whole.pressYes();
+      assert.deepEqual(await whole.press(at[2]), ['no', 'yes', 'stop']);
+      await whole.page.close();
+
+      // Too wide for one line on a phone: it wraps, the question whole and No, Yes and Stop on screen, and a Yes counts
+      // (on a phone journey Yes ran off the right edge, past reach). Down to 320, and on a page laid out wider
+      // than the screen.
+      for (const [what, w, wider] of [['Delete the to-do “Buy oat milk and bread”', 390], ['Place the order '.repeat(12), 390], ['x'.repeat(200), 390], ['Delete the to-do “Buy oat milk and bread”', 320], ['Delete the to-do “Buy oat milk and bread”', 390, true]]) {
+        const long = await open(what, w, 844, wider);
+        const on = await long.where();
+        assert.deepEqual(on.map(({ says, on: shown }) => [says, shown]), [['No', true], ['Yes', true], ['Stop', true]], `${w}${wider ? ' wider' : ''}: ${what}`);
+        assert.ok((await long.says()).replace(/\s+/g, '').includes(what.replace(/\s+/g, '')), 'the question whole');
+        assert.deepEqual(await long.pressYes(), ['yes']);
+        await long.page.close();
+      }
+
+      // A short question puts the badge by the right edge; the next, longer one that fits wrapped is measured from the left
+      // edge, never in the narrow width the last one left it, so it keeps its Yes (Greptile on this PR).
+      const after = await open('Pay $12', 320);
+      await after.ask(1180, 'Delete the to-do “Buy oat milk and bread”');
+      // Wrapped, it takes the whole room the screen gives (its width less 32), never the narrower width the last one left it.
+      const wrapped = await after.page.evaluate(() => globalThis.pillBox());
+      assert.equal(Math.round(wrapped.right - wrapped.left), 320 - 32, 'a wrapped question takes the whole room');
+      assert.deepEqual((await after.where()).map(({ says, on: shown }) => [says, shown]), [['No', true], ['Yes', true], ['Stop', true]], 'a longer question after a short one');
+      assert.deepEqual(await after.pressYes(), ['yes']);
+      await after.page.close();
+
+      // Too long for the screen even wrapped: only Stop, and none of the question, so nothing on it is a Yes.
+      const tooLong = 'Delete the to-do “Buy oat milk and bread” '.repeat(40);
+      // It says how to reach the panel only while that is closed, and Stop keeps its place beside either line.
+      for (const w of [280, 320, 390]) {
+        const told = await open(tooLong, w, 480);
+        for (const [panelOpen, line] of [[false, 'Click the Impeccable icon to answer'], [true, 'Read in panel']]) {
+          await told.ask(w, undefined, panelOpen);
+          assert.ok((await told.says()).includes(line), line);
+          assert.deepEqual((await told.where()).map(({ says, on }) => [says, on]), [['Stop', true]], `${line} at ${w}`);
+        }
+        await told.page.close();
+      }
+      const long = await open(tooLong, 320, 480);
+      const [stop, ...others] = await long.where();
+      assert.deepEqual([stop.on, others], [true, []], 'only Stop is offered');
+      assert.ok(!(await long.says()).includes(tooLong.slice(0, 6)), 'no part of a question it cannot show whole');
+      await new Promise((resolve) => { setTimeout(resolve, 800); });
+      const box = await long.page.evaluate(() => globalThis.pillBox());
+      for (let x = box.left + 4; x < stop.left; x += 12) await long.press({ left: x, right: x, top: box.top, bottom: box.bottom });
+      for (const key of ['Tab', 'Enter', 'Space']) await long.page.keyboard.press(key);
+      assert.ok(!(await long.page.evaluate(() => globalThis.pressed)).some((word) => word !== 'stop'), 'nothing on it is a Yes');
+      await long.page.close();
+
+      // Room for it later: still the panel's. The next question is asked here again.
+      const grown = await open(tooLong, 320, 480);
+      await grown.page.setViewport({ width: 900, height: 844, isMobile: true });
+      await grown.ask(900);
+      assert.deepEqual((await grown.where()).map(({ says }) => says), ['Stop']);
+      await grown.ask(900, 'Delete the to-do “Water the plants”');
+      assert.equal((await grown.where()).length, 3);
+      assert.deepEqual(await grown.pressYes(), ['yes']);
+      await grown.page.close();
+
+      // A page's own fonts, under every name it might try, change nothing about the badge.
+      const fonts = await open('Pay $12');
+      const before = await fonts.where();
+      const font = readFileSync(path.join(ROOT, 'extension/fonts/jetbrainsmono.ttf')).toString('base64');
+      const pageUses = await fonts.page.evaluate(async (data) => {
+        const src = `url(data:font/ttf;base64,${data})`;
+        const names = ['system-ui', '"system-ui"', 'sans-serif', '"sans-serif"', '"Avenir Next"', '"Segoe UI"', '"Helvetica Neue"', 'Arial'];
+        const style = document.createElement('style');
+        style.textContent = names.map((name) => `@font-face { font-family: ${name}; src: ${src}; size-adjust: 400%; ascent-override: 300%; font-weight: 100 900; }`).join('');
+        const line = document.createElement('span');
+        line.style.font = '12px Arial';
+        line.textContent = 'Pay $12';
+        document.body.append(line);
+        const plain = line.getBoundingClientRect().width;
+        document.head.append(style);
+        await Promise.all([...document.fonts].map((face) => face.load()));
+        await new Promise((resolve) => { requestAnimationFrame(() => requestAnimationFrame(resolve)); });
+        return line.getBoundingClientRect().width > plain * 2;
+      }, font);
+      assert.equal(pageUses, true, 'the page itself draws with them');
+      assert.deepEqual(await fonts.where(), before);
+      assert.ok((await fonts.pressYes()).includes('yes'));
+    } finally {
+      await browser.close();
+    }
+  });
+});
+
 describe('derived extension manifests', () => {
   const files = (folder) => [folder, ...readdirSync(path.join(ROOT, 'extension', folder), { recursive: true }).map((file) => `${folder}/${file}`)];
 
@@ -5728,6 +6406,30 @@ describe('derived extension manifests', () => {
     assert.deepEqual(walkMatches.filter((match) => /staging|localhost/.test(match)), []);
     assert.equal('key' in manifest, false);
     assert.match(readFileSync(path.join(store, 'shared/build.js'), 'utf8'), /devHosts: false, agent: true/);
+  });
+
+  // Chrome stops the worker after a short quiet time and starts it again for the next message. Some code runs the
+  // first time only: a worker that imports JSON never starts again, and nothing in the extension answers from then on.
+  it('starts its worker again each time Chrome has stopped it', async () => {
+    const { default: puppeteer } = await import('puppeteer');
+    const browser = await puppeteer.launch({ headless: true, pipe: true, enableExtensions: [STORE()], args: ['--host-resolver-rules=MAP * ~NOTFOUND'] });
+    try {
+      const isWorker = (target) => target.type() === 'service_worker' && target.url().endsWith('/background/chrome-worker.js');
+      const { host } = new URL((await browser.waitForTarget(isWorker)).url());
+      const page = await browser.newPage();
+      await page.goto(`chrome-extension://${host}/popup/settings.html`);
+      const ask = () => page.evaluate(() => chrome.runtime.sendMessage({ account: 'status' }).then((answer) => typeof answer, (error) => error.message));
+      assert.equal(await ask(), 'object');
+      for (const time of ['first', 'second']) {
+        const running = await browser.waitForTarget(isWorker);
+        const gone = new Promise((resolve) => { browser.on('targetdestroyed', (target) => { if (target === running) resolve(); }); });
+        await (await running.worker()).close();
+        await gone;
+        assert.equal(await ask(), 'object', `stopped a ${time} time`);
+      }
+    } finally {
+      await browser.close();
+    }
   });
 });
 

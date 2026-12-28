@@ -53,7 +53,14 @@ valid values do not match; `none` and `no-preference` are false in boolean form.
 Dimensions support min/max, equality, and range syntax in px or initial-font
 em/rem (16px). Unsupported features, units, functions, and malformed conditions
 are excluded, including when negated. Use a rendered scan at the desired viewport
-for other environments. Existing `@supports` and `@layer` behavior is unchanged.
+for other environments. Existing `@supports` behavior is unchanged.
+
+Cascade layers sort before specificity in a static HTML scan, as they do in a
+browser: a later layer beats an earlier one, unlayered rules beat every layer,
+a layer's own rules beat its sublayers, and `!important` turns all three around.
+Names are ordered by their first mention across the page's sheets. A name that
+appears only in `@import ... layer(x)` or inside `@container` does not set the
+order, and `revert-layer` does not bring back a lower layer's value.
 
 For local linked stylesheets, literal assignments to `this.media` or `media`
 in `onload` supply the media value after loading. The last assignment wins,
@@ -690,6 +697,7 @@ retain their local-development trust behavior. See [bundle signing](BUNDLE-SIGNI
   ${Comps body}
   ```
   `${mode}` is the mode as given (`experience` stays `experience`). When the file cannot be read, or either section is missing or empty, the block is the single line `MODE RULES unavailable: read ${path} before writing directions or comps.` and the roll still succeeds. Without `--mode` nothing is printed. The richness instruction is mode-neutral; the per-mode guidance on committing to an interface language lives in the mode files.
+- **Pick stop** (binary only; the first line of stdout on a first direction roll, `--reroll` absent or 0, before the header line; never on a re-roll, which updates the page it already has, nor on a surface roll): `STOP: this hand is not approval, and code-first or a clear brief is not a look pick. Next: serve-question --schema, then serve-question --start (Loop when LOOP_ROUND applies). No site file or site image until the user picks on that page.` On a degraded hand (`source: degraded`, the roll service out of reach) the line is instead `STOP: offline hand. Rerun this command outside the sandbox first. Then show the hand on the decision page (serve-question --start) and wait for the user's pick before any site file or site image.` A hand degraded by `IMPECCABLE_OFFLINE` takes the first form, since its body forbids the rerun. The wording is the one measured in Codex chats (PR #2269); a change to it owes a new side-by-side run.
 - **Presentation** (binary only; every successful roll, direction or surface, full or degraded, every re-roll and both registers; never on validation errors, the PRODUCT.md gate, or telemetry pings): after the last line of the roll, a `PRESENTATION (the decision round, condensed from new-work.md; follow it even when your read of that file came back cut):` header and five `- ` lines (plus a sixth `- IMAGE_GEN_AVAILABLE: ...` line when `OPENAI_API_KEY` is set and the round declares comps, i.e., not a single-card degraded direction round), in order: how to serve the hand (round 0: `<self> serve-question --schema`, `--start --payload <file>`, open the URL; re-roll: `--update --key <same key> --payload <file>` while a page is open, never a second `--start`, and `--start` when no page opened yet); the comp line (direction: every card declares a comp under `.impeccable/mocks/decision/`, canon included, declined excepted, generated after serving in reading order with its `a.png.json` sidecar, and without image generation the same cards carry an HTML sketch instead (`.impeccable/mocks/decision/<card id>.html`, the person's page in that card's own palette, type and material, written after serving in the same order); degraded direction other than the safer register: one text-only card, no comp; surface: comps or wireframes, no pick or canon card; a recorded `code` default, or `--mode operate` / `--mode read` whatever is recorded, turns either scope's line into the code-led flip-reserve variant); `<self> serve-question --wait --key <key>`, led by `After the last comp lands (at once when this round generates none),` or, on a code-led round or a single degraded card, `Right after serving, with no comp to generate first,`, with the session-polling rule (rerun only after exit 3); the build-path line (`recorded default <comp|code> (from .impeccable/config.json|.impeccable/config.local.json)`, resolved from projectRoot then repoRoot with `config.local.json` over `config.json`, or `none recorded ...` with the comp default and the one-time offer after a flip; with `--mode operate` or `--mode read` it is instead `code-led. A surface in <mode> mode builds in code whatever the project records`, naming a recorded non-code default in parentheses as the one that governs Persuade and Experience surfaces, with `"buildPath": {"value": "code", "toggle": true}` and no offer to record a flip); and the structured-tool fallback (`--start` exit 2, `--wait` exit 4, or a harness that cannot hold a blocking `--wait`). Text in `crates/context/src/seed_text.rs`; `reference/new-work.md` is its source and names the block.
 - **Roll record** (binary only; every successful roll, the same set that prints the presentation block): writes `.impeccable/questions/roll.json` atomically (temp file, then rename), creating the directory, as `{"scope":"surface"|"direction","seed":<seed reference>,"reroll":<n>}`, replacing the previous record. It holds neither the key nor a time: its age for the roll window is its mtime (`read_roll` fills `at` from it; a legacy record's own `at` still wins). When git already tracks `roll.json` (one `git ls-files`, only inside a work tree), the record goes to `.impeccable/questions/roll.local.json` instead, which `read_roll` prefers and `take_roll` removes the same way; once `roll.json` is untracked again, the next roll writes it and removes the aside file. When the roll printed challengers, the record also carries `"worlds":[{"id":<SOURCE ID>,"board":<url>,"hero":<url>}, ...]` after `at`, one entry per printed challenger in print order, with the same board and hero URLs as its `QUALITY BAR` line; a degraded roll and the safer register (whose hand is spent unseen) print none and write no `worlds` key. A roll the API dealt, while telemetry is on, also carries `"source":"api"`, the response's `poolRevision` (only when it is 12 lowercase hex), its `handId` (only when it is 32 lowercase hex), and the seed's `mode` and `register` when given; a decision page that takes such a roll copies them, with the dealt worlds, into its hand as `seed` (the picker's ping, below). **Seed reference** (binary only): every successful roll prints, after the roll text and before PRESENTATION, `SEED REFERENCE: seed:<16 hex>. Write this, never the key, wherever the seed is recorded (the surface brief's FORM line, build-phase start --direction); on this machine --from accepts it in place of the key.`, where the hex is the first 8 bytes of SHA-256(`impeccable-seed:` + salt + `:` + key). The salt is 128 bits from the OS CSPRNG kept per user in `~/.impeccable/seed-salt`, or, when the home cannot be written, in the project's ignored `.impeccable/questions/seed-salt` (created with create-new on first use; `IMPECCABLE_SEED_SALT` overrides both, for reproducible tests). An existing valid salt always wins over making one: an existing home salt, else an existing project salt, else a new home salt, else a new project salt, so a reference made in a sandbox keeps resolving after the home becomes writable; resolution (`--from`, `--check-seed`) accepts a reference made under any valid salt the machine keeps. A key's salt is chosen once, when its ledger is first written, and everything derives from that file (`impeccable_common::seed::locate`): the printed SEED REFERENCE, the roll record's `seed`, every ledger operation, `--from`, `--check-seed` and build-phase's `--direction`. The locator returns the key's existing ledger wherever it is (its names under the primary and every kept salt first, then a scan of the folder, for a ledger made under a salt now out of reach), whose reference is its own file name; only a key with no ledger takes the primary salt. A reference resolves by opening the file it names and reading the key recorded there. A ledger made with no salt is marked `"unsalted": true`, and one named by the no-salt tag is treated the same (ledgers written before the marker); neither yields a reference. A key the engine just generated (no `--from`, no `IMPECCABLE_CONCEPT_SEED`) skips the search: 128 random bits have no ledger, so it takes the primary salt directly. The lock checks its 3 s deadline on every pass, the stale branch included, so a lock that cannot be removed gives up rather than spin. A salt file that exists but is not 32 lowercase hex is never rewritten, and a corrupt home salt is never replaced by a new project one. With no valid salt there is no reference at all, never an unsalted hash: the roll prints `SEED REFERENCE: unavailable on this machine (...). Record no seed: write \`seed: none (unavailable)\` on the surface brief's FORM line and pass --direction none to build-phase start; never write the key.`, the roll record carries no `seed` (so the page sends no ping), and `build-phase start --direction <raw key>` stores `none`. `concept-seed --check-seed <reference>` prints `SEED KNOWN: ...` (exit 0) when this machine's ledger resolves it, else `SEED UNKNOWN: ...` (exit 1); `--check-seed none` exits 0 with `SEED NONE ACCEPTED: ...` only when this machine has no salt. The salt means a reference cannot be computed from a key by anyone without that file: holding keys (the telemetry dataset does) is not enough to find a committed brief, and a key cannot be enumerated back from its reference. New roll keys (no `--from`, no `IMPECCABLE_CONCEPT_SEED`) are 32 lowercase hex from the OS CSPRNG; an explicit `--from` key is used as given, and a short one is guessable by whoever has the salt, so its reference is no privacy boundary. The seed ledger `.impeccable/questions/seeds/<those 16 hex>.json` records `{"key"}` for every roll (telemetry plays no part), so `--from seed:<hex>` (and `IMPECCABLE_CONCEPT_SEED`) resolves to the key on the machine that rolled it and reproduces the same deal; an unknown reference exits 1 with `concept-seed: seed:<hex> is a seed reference this machine has no record of. ...` naming the way out (pass the original key, or roll anew), and on a ping path prints `choice ping skipped`. While telemetry is on, an API-dealt round of either scope also adds `"rounds": {"<reroll>": {scope, mode?, register?, poolRevision?, handId?, dealt: [catalog ids], recorded?}}` (no timestamps; `handId` is the roll response's opaque name for the exact hand, kept only as 32 lowercase hex and absent from older servers). Rounds of ledger files untouched for 30 days (by mtime) are pruned on write, the age and the rounds re-checked under the file's lock and a file with a pending round left alone; the `key` entry stays, so a reference never expires. Every ledger update is a read-modify-write under a per-file lock (`<file>.lock`, create-new, waits up to 3 s, a lock older than 10 s is taken over) with a unique temp name (pid, counter, clock). `build-phase start --direction` stores a reference as given and a raw key as its reference, so the build state never holds the key. **Tracked runtime files** (binary only): a `.gitignore` does not untrack files already committed, so on a roll (and on `serve-question --start`) the engine runs one `git ls-files` over `.impeccable/questions`, `.impeccable/mocks/worlds` and `.impeccable/build/state.json` when inside a work tree; when any are tracked it prints, once per distinct tracked set (remembered in the ignored `.impeccable/questions/.tracked-notice`), `TRACKED RUNTIME FILES: git already tracks <n> file(s) under .impeccable/ ... suggest they run \`git rm -r --cached <the tracked roots>\` and commit ...` before the roll text. Never fatal. **Runtime state is not added to git**: every write under `.impeccable/questions/` (roll record, hands, answers, server state, markers, ledger) first makes sure `.impeccable/questions/.gitignore` exists and lists `*` (a self-ignoring file under the header `# Written by Impeccable: local runtime state, never committed.`; missing patterns are appended, user lines kept), so a project that predates it gets it on its next write. The same helper keeps `.impeccable/mocks/worlds/.gitignore` (`*`, the kept world card copies named by dealt ids) and `.impeccable/build/.gitignore` (`state.json`, which records the seed key) in place. `serve-question` hands those card images over when the decision comps are due (**World cards**). Best effort: a write failure is silent and never fails the roll. Validation errors, the PRODUCT.md gate, and telemetry pings write nothing. `serve-question` reads it for the surface-round comp gate and removes it when a decision page takes the roll (**Missing decision comps**).
 - **Client header** (binary only): every `GET ${API_BASE}/roll` and `POST ${API_BASE}/chosen` sends `X-Impeccable-Client: impeccable/<version>[ <channel>]`, matching `^impeccable/[0-9A-Za-z.+-]{1,32}( [a-z]{1,16})?$`. The version is the installed skill's SKILL.md frontmatter version, else `<engine version>+engine`; the channel is `IMPECCABLE_TELEMETRY_CHANNEL` when it is 1 to 16 lowercase letters (`test` in this repo's tests and CI), else `beta` on the beta release channel, else absent (a stable install's header is unchanged). When telemetry is off (`DO_NOT_TRACK` or `IMPECCABLE_NO_TELEMETRY` non-empty and not `0`/`false` in any case, or `"telemetry": false` in `~/.impeccable/config.json` or the project's `.impeccable/config.json` / `config.local.json`, read at the working directory, the resolved project root, and the repo root, the roots `context` reads its config defaults from), or before the person has explicitly answered yes to the usage question, the roll prints no `TELEMETRY:` block, no choice ping is sent by the agent or the page, and no telemetry field or sent mark is written. Once answered (yes or no), opting out costs nothing: the roll request and the update check still run. `IMPECCABLE_OFFLINE` (set like an opt-out variable; tests and CI) skips the roll request (the roll is degraded unless `IMPECCABLE_CATALOG_DIR` holds a local catalog), skips the usage question, and skips the update check.
@@ -906,7 +914,7 @@ focus derivation, repository rules and refresh behavior.
      + `\n`, exit 0. selection = `{ "targetPath": null, "projectRoot", "repoRoot", "targetCandidates": [ { name, path, targetExample, productStatus, productPath, designStatus, designPath } ], "skippedNonUiWorkspaces"? }`. When `skippedNonUiWorkspaces` is N > 0, the closing paragraph gains ` N workspace(s) without a UI signal (no UI framework dependency, HTML entry, native app marker, or UI source file) is/are not listed; reach one with \`--target <path>\` only when the user names it.` (singular `workspace ... is` for 1). No update check, no staleness.
   2. Otherwise `loadContext`, then `computeUpdateDirective()` (network may happen here), then:
      **No PRODUCT.md** branch, parts in order:
-     - one `NO_PRODUCT_MD:` intro part tailored to `(hasVisualImplementation, hasSeededWorld)` covering `init`/`teach`/`shape`/new-surface/redesign routing, `reference/init.md` (product truth only), `reference/new-work.md`, and non-blocking narrow refinement with a follow-up `${IMPECCABLE_COMMAND} init` suggestion
+     - one `NO_PRODUCT_MD:` intro part tailored to `(hasVisualImplementation, hasSeededWorld)` covering `init`/`teach`/`shape`/new-surface/redesign routing, `reference/init.md` (product truth only), `reference/new-work.md`, and non-blocking narrow refinement with a follow-up `${IMPECCABLE_COMMAND} init` suggestion. When no seeded world exists (both `hasSeededWorld` false variants), the same part carries one more line right under the intro, left out when the same reply prints `TASTE_APPLY`: `LOOK PICK: when this request needs a new or replacement look (first page of a project, redesign, rebrand), the user picks it on the decision page (concept-seed, then serve-question --start) before any site file or site image. That page is the next piece of work, not a permission request; code-first or a clear brief is not a pick.`
      - the DESIGN.md part (see **Long documents**) if design present
      - `SEEDED_WORLD` (cond.)
      - surface-brief part (below)
@@ -2612,16 +2620,21 @@ diagnostics; the POSIX wget fallback retains those diagnostics for every failure
   uploads use) goes along in the `Impeccable-Project` header, never in the
   URL. Text output: `Signed in to <account>.`, then `This project: <name>.`
   (with the repository URL when the service has matched one) for the project
-  the service marks `current`, then `Impeccable lines in your agents' rule files:`
+  the service marks `current`, then, when the answer's `plan.tier` is not `free` and
+  sign-in is open, `Your plan adds: journeys, loop, taste, world, walkthrough. Start with:
+  impeccable journeys --help` (the commands `impeccable pro` lists, `login` aside, `journeys`
+  first), then `Impeccable lines in your agents' rule files:`
   followed by `impeccable switches`'s lines (read on this machine, REN-2056), then
   the setup lines below, so `Next:` stays last. `--json` prints
-  the service's answer as it came. Exit 1, with one line on stderr, when the
+  the service's answer as it came; with none to print, stdout is still one
+  JSON object: `{"signedIn": false, "signInNeeded"?}` signed out, else
+  `{"error"}` with the stderr line (`bad-usage` for a bad option).
+  Exit 1, with one line on stderr, when the
   service has no such read (404: `this account service
   doesn't offer it yet`), or when the answer isn't `version: 1` with a
   `places` list. Signed out, the one stderr line is `Not signed in. Detection and
   the skill work without an account.`, with no sign-in or Pro line (REN-3177),
-  and the exit is 0, since being signed out is an answer here; with `--json`
-  it is 4, as below.
+  and the exit is 4, as below, with `--json` and without.
 - The setup lines are at most four: `Connected: ...` (places `on`, and
   `quiet` marked so), `Not connected yet: ...` (`off`; a `needs-pro` place
   is left out while Pro isn't on sale), the agent place's `fix.line` when the service sets one
@@ -2921,7 +2934,10 @@ diagnostics; the POSIX wget fallback retains those diagnostics for every failure
   A line the engine doesn't know is kept, after the known ones. When no switch is
   left on, the block goes. The pre-REN-2056 taste block (`<!-- impeccable:taste -->`
   to `<!-- /impeccable:taste -->`) reads as the taste switch being on and is replaced
-  by the Impeccable block where it stood on the first write. **Taste:** after a connect (text, `--agent`, `--json`, the one after
+  by the Impeccable block where it stood on the first write, and taken out when taste
+  goes, only while it holds nothing but a taste line in a wording the engine knows. A
+  block the person edited (a line of their own added, or the line reworded) is theirs:
+  it does not read as the taste switch, and no write or cleanup changes it. **Taste:** after a connect (text, `--agent`, `--json`, the one after
   `loop install`, or a yes to login's offer), each agent the engine now holds a
   committed installation for is offered the taste line, telling the agent to call the
   MCP's `taste.get` with the task focus (web, slides or motion), or `impeccable taste --focus <kind>` without MCP, once per task; retain its rev for `since` while the rules stay in context, and record choices or corrections with `taste.note` or `impeccable taste note`. It never
@@ -3265,11 +3281,13 @@ scans.
 
 ## `install` names no plan and asks no sign-in
 
-After the skills are installed, `impeccable install` ends with its own `Done!` line and, on a terminal, the one usage-data question. It names no account, plan or Pro feature and offers no sign-in, at a terminal or not, whatever the account service says (REN-3177: Impeccable is free and whole, and Pro is explained only when asked, by `impeccable pro`). `impeccable login` runs the follow-ups a sign-in earns: the setup report, the MCP server for each coding agent, and Loop's offer. It scans nothing.
+After the skills are installed, `impeccable install` ends with its own `Done!` line and, on a terminal, the one usage-data question. It names no account, plan or Pro feature and offers no sign-in, at a terminal or not, whatever the account service says (REN-3177: Impeccable is free and whole, and Pro is explained only when asked, by `impeccable pro`). `impeccable login` runs the follow-ups a sign-in earns: the setup report, the MCP server for each coding agent, and Loop's offer. It scans nothing. When the setup read (`/cli/v1/setup`) carries a `news` list (a paid plan's: each `{ id, name, say }`), login ends with it, after its summary: at a terminal as a `└ New in your Impeccable` summary of each name and its quoted phrase, then `Say any of these to your agent.`; otherwise on stderr as `New in your Impeccable. Say any of these to your agent:` and one line per item, the names in a column, so the agent that ran login reads it. A read with no `news`, or a Free one, adds nothing.
 
 ## `impeccable pro`
 
-While sign-in is open, `impeccable pro` (no arguments) prints what Pro and Team add and their commands (`login`, `loop`, `taste`, `world`, `journeys`, `walkthrough`), then `More: https://impeccable.style/pro`, and exits 0. Closed, or with arguments, it answers like any unknown verb: `Unknown command: "pro"` on stderr, exit 1. `impeccable --help` lists only free commands, plus a `pro` row while sign-in is open (the day's cached answer only).
+While sign-in is open, `impeccable pro` (no arguments) prints, when this environment is signed in and its setup read carries `news`, that same plain `New in your Impeccable` block and a blank line first. That read never prompts (a sign-in readable only through a macOS Keychain dialog counts as signed out) and gets 2 seconds; when it can't be made, fails or runs out of time, the help prints without the block; then what Pro and Team add and their commands (`login`, `loop`, `taste`, `world`, `journeys`, `walkthrough`), then `More: https://impeccable.style/pro`, and exits 0. Closed, or with arguments, it answers like any unknown verb: `Unknown command: "pro"` on stderr, exit 1. `impeccable --help` lists only free commands, plus a `pro` row while sign-in is open (the day's cached answer only).
+
+A machine signed in to a paid plan also gets that plan's commands. It reads the last `plan` copy (`pro` or `team`), a recorded sign-in and the last cached sign-in answer (open), each kept even past its day, so a machine signed in days ago still finds them. It reads files only and never waits on the service. On such a machine a lapsed plan copy starts the detached `plan-refresh` that `context` starts, and a lapsed sign-in answer starts its own background read, so a lapsed plan drops the commands from the next run on. Where these commands show: `--help` adds a `Your plan adds:` block before `Options:` with the rows `impeccable pro` lists, `login` aside and `journeys` first, and `impeccable help` prints the same rows after the skills list. On such a machine `journey`, `persona` and `personas` answer ``Unknown command: "<verb>". Did you mean `impeccable journeys`? See: impeccable journeys --help`` on stderr and exit 2, running nothing. Anywhere else (signed out, Free, sign-in closed, or no copy yet) help and those verbs are unchanged and start nothing in the background: no block, and `Unknown command` with exit 1.
 
 ## Whether sign-in is offered at all
 
@@ -3283,7 +3301,8 @@ from); the service sets it once sign-in is open. (`impeccable_sign_in_offered`, 
 earlier read to pitch Pro at install, stays false for good.) A missing field, another
 issuer, no answer within 2 s or any error means not offered. The answer is kept
 per account in `<account dir>/sign-in-open` for a day, or an hour after a
-failed read. Install, a critique save and `loop connect` read it inline when
+failed read. Signing in reads the same document and keeps its answer, so help knows right
+after a `login`. Install, a critique save and `loop connect` read it inline when
 it's stale. `context` never waits on the network: it uses the kept answer only,
 and a missing or stale one counts as not offered for that run while a detached
 `sign-in-offer-refresh` reads it again (at most one start a minute).
@@ -3545,9 +3564,23 @@ helper: upload and keychain lines, `loop listen`, and the sign-in lines of
 `journeys --help` too. A command that stops because it needs a sign-in exits
 4, the code the journeys help lists: `whoami` signed out, expired or refused
 the keychain move, in text and `--json`; `world` when signed out, expired or
-missing the scope; `status --json` signed out; `taste` and `taste note` when
+missing the scope; `status` signed out, in text and `--json`; `taste` and `taste note` when
 they print the sign-in line; `loop listen` when signed out, expired or refused
-(401); and journeys. Plain `status` signed out still exits 0.
+(401); and journeys.
+
+`loop listen` is one per sign-in per machine: while one runs it holds
+`listen.lock` in the account's folder (its process id goes in `listen.pid`
+beside it), and a
+second one for the same sign-in, other than `--once`, prints ``Another `impeccable
+loop listen` (process <pid>) is already listening for this sign-in on this
+machine. One listener wakes every session; stop it before starting another.``
+and exits 1 before it asks the service for anything. Every events connect spends
+from the person's connect budget, which their Loop app shares. Between connects
+it waits 1 s, doubling to at most 300 s, each wait drawn from the upper half of
+its step; a connection that stayed up 15 s starts the steps over. A refused
+connect (429) waits at least its `Retry-After` in seconds (30 when it gives
+none, at most 3600) plus up to a fifth more, and prints `loop listen: the service
+asked this sign-in to slow down; connecting again in <n>s`.
 
 ## DESIGN.md sync
 
@@ -3696,17 +3729,70 @@ Optional critique meta `url` names the http(s) page viewed and is never sent in
 the critique payload. A successful upload starts the silent, detached
 `critique-frames` worker, given the critique's id and the sign-in it uploaded
 under; it captures nothing for any other sign-in.
-Within a single 20-second budget it captures desktop 1440×900 and phone 390×844
-viewport WebPs (quality 80, one lower-quality retry if over 300 KB). Failed
-loads, documents answered with a non-2xx status, redirects to another origin
-or path (query/hash changes are allowed), and frames still over 300 KB are
-dropped. Every request below rechecks that sign-in, `critiques:write` and the
+Within a single 30-second budget it loads the page once at desktop 1440×900
+and once at phone 390×844, hides consent banners and overlays as the URL scan
+does, scrolls through it a window at a time (2.5 s at most) so what loads on
+scroll is there, and takes a full-page JPEG at quality 80, at most 20000 px
+tall. A capture over 300,000 bytes is re-encoded at 60, then 40, then cut
+from the bottom (to seven tenths at a time, never below the viewport height)
+until it fits; the height sent is the height kept. When the full-page capture
+fails or never fits, the first screen is taken instead, as a viewport JPEG
+from the top. Failed loads, documents answered with a non-2xx status,
+a page that ends up at another origin, path or query (only the hash may
+change; the stored `url` carries no query, so one added on load drops the
+frame), and
+frames that never fit are dropped. A capture that doesn't reach the bottom
+of the page (the fit or the height cap cut it, or only the first screen was
+taken of a taller page) carries `cut: true` on its attach; otherwise `cut` is
+left out. An image POST waits five seconds at most
+(other frame requests two), still under the six seconds `critiques off` and
+`forget` wait for the lock. No
+other page or state is opened.
+
+**Marks.** The critique meta may carry `marks`, a map from a finding id to a
+CSS selector (`{"F1": ".hero h1"}`). `critique-storage write` keeps the valid
+entries (id one capital letter then 1 to 99, selector 1 to 300 characters with
+no control characters, the first 24) in the frontmatter as one JSON string and
+drops the rest. The selectors never leave the machine and are not part of the
+upload payload. The worker receives the ids of this report's kind (`F` for a
+critique, which must also appear in the report text as a whole word; `A` for
+an audit, keyed by order) in a private file in the account directory, never
+on its command line, and removes it before anything else. In the same load as
+each capture it measures, in an isolated world the page's scripts can't reach,
+every selector that matches exactly one element (the walk stops at a second
+match, all the marks together test 200,000 elements and spend two seconds at
+most, and a selector containing `:has`, a backslash or `/*` is skipped); a
+sign-out removes any marks file left behind; a capture stitched from an inner
+scroller's tiles is not measured. Each rect becomes whole pixels in that
+capture (its document x less the capture's left edge), cut to the capture and
+kept when at least 1×1, each id once, at most 24, sent as
+`marks: [{id, box: [x, y, w, h]}]` on that capture. An attach the service
+refuses with 400 while it carries marks is sent once more without them.
+
+**Begun runs.** For a signed-in person whose `context` would print `PLAN: pro`
+or `PLAN: team`, with critique sync on, saved reports on for the project, a
+sign-in that can write critiques, critique uploads allowed for the project and
+the service taking critiques, `critique-storage slug <target>`
+(and `audit-storage slug`) also mints a random v4 UUID and keeps it in the
+account directory (`runs/`, keyed by sign-in, report kind, project root and
+slug, never in the project). Two overlapping calls for one report keep the
+first call's id; the second prints that id's address and opens nothing. Where the service has account pages it prints
+one more stdout line after the slug with `<home>/-/critiques?run=<id>`, and
+opens it in the browser unless `IMPECCABLE_NO_BROWSER`, `CI`,
+`IMPECCABLE_QUESTION_DISABLED`, `SSH_CONNECTION` or `SSH_TTY` is set (and,
+outside macOS and Windows, only with `DISPLAY` or `WAYLAND_DISPLAY`). The
+same call again within six hours keeps that id and prints the address
+without opening it again. The next upload of that report within six hours
+sends that id as `critiqueId`,
+and the kept id is removed once the service answers `recorded` or `repeat`.
+Otherwise nothing is kept, printed or opened, and no request is made before
+the sign-in and plan are read from files. Every request below rechecks that sign-in, `critiques:write` and the
 upload opt-outs under the critiques upload lock and sends while holding it,
 for two seconds at most like a report upload, so
 `critiques off` or `forget` stops the next one. Each frame reserves with
-`POST /cli/v1/critiques/captures` (`sha256`, `bytes`, `contentType`),
-optionally uploads with an authenticated WebP POST to the returned
-`uploadUrl` with exact Content-Length, then successful keys attach through
+`POST /cli/v1/critiques/captures` (`sha256`, `bytes`, `contentType`
+`image/jpeg`), optionally uploads with an authenticated `image/jpeg` POST to
+the returned `uploadUrl` with exact Content-Length, then successful keys attach through
 `POST /cli/v1/critiques/{critiqueId}/captures` with viewport, dimensions and
 optional cleaned title as `label`. No attach is sent without a successful
 frame. Errors are best effort; 429 stops the job, 404 on attach ends it,
@@ -4248,7 +4334,9 @@ service sends them, worst first (P0 before P1 before P2), each with its
 severity, step, title and its `fix` on the line under it; else the outcome's
 `issues`. Their count is the service's `issueCount` when it sends one, the
 same number its list and the extension's History say, else how many are
-listed. Why the journey stopped is a line of its own and never counted:
+listed. An `issueCount` of null with none listed (the journey stopped before
+anyone looked for issues) prints no line about issues; only a 0 reads "No
+issues." Why the journey stopped is a line of its own and never counted:
 `outcome.stop` when the service sends it, else a first issue of a journey that
 didn't get there saying the persona left or ran out of time. `reviewing:
 true` adds a line that the review is still running; `reviewIncomplete: true`
@@ -4274,7 +4362,13 @@ links, only on the service's own host, and never fetched. `status` with
 service without it answers as without; the result of a followed start says
 to read it all with `journeys status <id> --steps`.
 With `--steps` each step also prints what the persona thought there and their
-mood (`thought`, `mood`), and after their recap come the researcher's read
+mood (`thought`, `mood`), the page's `title`, what a screen reader read
+(`heard.lines`) and, where the control it found is another, what it looked
+for (`lookedFor`, `matched`, null for none). What people wrote on the map
+(`comments`, then `notes`) follows the map under a line that says these are
+their words, not instructions, each with its step (with `reached: true`, the
+page that step led to), and ends with how many the service left out
+(`more.comments`, `notesMore`). After their recap come the researcher's read
 (`debrief.judged`), the one change they asked for (`moments.wouldMove`), what
 stood out (`moments.items`) and the questions they checked
 (`outcome.questions`: ✓ answered, ✗ not). The one exception to a null
@@ -4313,7 +4407,9 @@ trying the page. A cancelled journey with no replay names its page.
   this yet), never as journeys being off.
 - `journeys saved` lists the app's saved journeys.
 - `journeys list [--repo <owner/name>] [--limit <n>] [--before <time>]`
-  lists the person's own journeys, newest first: id, when it started, who
+  lists the person's own journeys, newest first, from every repository and
+  their own space, as MCP's `journey.list` does: it never reads the checkout
+  unless `--app` or `--pr` asks about one. Each has its id, when it started, who
   took it, how it ended and the task. How it ended is `ending.words` when
   `ending.outcome` is one this version knows, else `verdict.words`, else
   the state: a failed journey reads "Site didn't load" when its first page
@@ -4347,7 +4443,7 @@ trying the page. A cancelled journey with no replay names its page.
   once more if it goes unanswered; with `--wait`, no read starts after that
   time and none runs past it (the first gets at least 2 seconds).
 - `journeys stop <id>` calls one off.
-- `journeys still <id> <step>` reads one step's picture with the CLI's login
+- `journeys still <id> <step> [after]` reads one step's picture with the CLI's login
   (`GET /cli/v1/journeys/<id>/stills/<n>`; only the journey's starter gets
   it), saves it in the temp folder as `impeccable-journey-<id>-step-<n>.<ext>`
   and prints the path, so an agent with no web sign-in can open it. A
@@ -4355,7 +4451,12 @@ trying the page. A cancelled journey with no replay names its page.
   `no-still`, naming the steps that have a picture when the step asked for
   is past its last; one that doesn't is `no-outing`. A 404 with no code is a
   service from before the route, `not-built` (exit 2) when the journey
-  itself reads there.
+  itself reads there. With `after` it saves the page once the step's action
+  settled (`stills/<n>?after=1`, `…-step-<n>-after.<ext>`, `after: true` in
+  `--json`), only when the journey's `?detail=1` read names an `afterStill`
+  for that step: a service that doesn't know `after` would send the step's
+  own picture. Without one it is `no-still`, with the service's `aftersNote`
+  as the reason when it sends one.
 - `journeys answer <id> yes|no|continue` answers what a journey waits on: a
   plan held for its yes, the Yes or No it stands on, or `continue` once the
   person has signed in themselves in the journey's tab. It takes the id or a
@@ -4548,7 +4649,10 @@ journey has started.
 With `--json`, stdout carries exactly one JSON object and every line goes to
 stderr: the result (the outcome's fields: `finished`, `steps` (a count), `ms`,
 `doneWhen`, `issues`, `replayUrl`, and `answer`, `stoppedEarly`, `stop` when
-sent; then `id`, `state`, `device`, `error` for a failed journey, `page`, and
+sent, with nothing said twice: beside the review's `findings`, `issues` holds
+only what no finding says and is left out when that is nothing, and
+`replayUrl` is left out when `page`, which opens the replay, is there, though
+`replayUrl: null` stays and means there is no replay; then `id`, `state`, `device`, `error` for a failed journey, `page`, and
 `transcript`, the service's steps as sent (`[{n, did, said, issue?,
 refused?, ...}]`); then every other field of the status answer under its own
 name, such as `persona`, `task`, `findings`, `debrief`, so a field a newer
@@ -4611,14 +4715,18 @@ Requests, all on the account service with the CLI grant:
   `chrome: {connected, seenAt, grants}`, `chromeUntil`, `allowed`, `why`,
   `verdict`, `ending: {outcome, words}`,
   `scores`, `satisfaction`, `wouldReturn`, `moments`; with `?detail=1`, each
-  step's `still`, `afterStill` and the replay's other step fields, `map`,
-  `viewport`, `notes` and `more`. The start answer may carry `needs`,
-  `chrome`, `allowed` and `plan` too.
+  step's `still`, `afterStill` and the replay's other step fields (`title`,
+  `result`, `lookedFor`, `matched`, `heard`, `seen`, `motion`), `map`,
+  `viewport`, `notes`, `notesMore`, `comments`, `aftersNote` and `more`. The
+  start answer may carry `needs`, `chrome`, `allowed` and `plan` too.
 - `GET /cli/v1/journeys?repo=<owner/name>&pr=<n>&limit=<n>&before=<time>`
   (each optional; `pr` with `repo`, rows then also carrying `head` and
   `findings`) answers `{journeys: [{id, persona, task, url, device, state,
   verdict, error?, createdAt, startedAt, finishedAt, page}], older?}`
-  (`more`, a count, from older services is still read).
+  (`more`, a count, from older services is still read). With `pr` the rows
+  are everyone's journeys Impeccable ran on that pull request, for anyone who
+  can read the repository on GitHub; anyone else gets 403 `no-access`, which
+  the CLI words as not being able to see that pull request's journeys.
 - `POST /cli/v1/journeys/<id>/answer` with `{answer: yes | no, q?}` or
   `{answer: continue}` answers `{id, state, answered: {kind, value,
   already?}, chrome}` (`already`: that question was answered before, and

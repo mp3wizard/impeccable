@@ -592,9 +592,19 @@ fn a_journey_read_after_the_fact_leads_with_what_to_fix_and_the_rest_is_a_flag_a
     // Its replay is watched from the page it gave at the start, the one link it keeps, never the replay's own address.
     let mut replayed = reviewed(&fake);
     replayed["outcome"]["replayUrl"] = json!(format!("{}/app/acme/runs/p42-1072c26b/personas/mira", fake.url));
-    answer(&fake, "GET", ONE, 200, replayed);
+    // --json says nothing twice: `page` opens the replay, and an issue a finding says is left to the finding.
+    replayed["findings"][0]["title"] = json!("The total jumped after Pay");
+    let unsaid = json!({ "step": 1, "page": "/cart", "what": "The cart has no picture" });
+    replayed["outcome"]["issues"].as_array_mut().unwrap().push(unsaid.clone());
+    answer(&fake, "GET", ONE, 200, replayed.clone());
     let watched = String::from_utf8_lossy(&run(&[]).stdout).to_string();
     assert!(watched.contains(&format!("Watch it again: {}/app/acme/outings/j1", fake.url)) && !watched.contains("/runs/"), "{watched}");
+    let v = stdout_json(&run(&["--json"]));
+    assert_eq!((v.get("replayUrl"), v["findings"].as_array().map(Vec::len)), (None, Some(2)));
+    assert_eq!(v["issues"], json!([unsaid]));
+    replayed["outcome"]["issues"].as_array_mut().unwrap().pop();
+    answer(&fake, "GET", ONE, 200, replayed);
+    assert_eq!(stdout_json(&run(&["--json"])).get("issues"), None);
     answer(&fake, "GET", ONE, 200, reviewed(&fake));
     let v = stdout_json(&run(&["--json"]));
     assert_eq!((&v["steps"], &v["transcript"][1]["said"]), (&json!(2), &json!("The total jumped to fifteen.")));
@@ -649,6 +659,16 @@ fn steps_print_what_json_has_and_a_score_without_a_total_keeps_its_parts() {
     let mut whole = reviewed(&fake);
     whole["steps"][1]["thought"] = json!("Why did it go up?");
     whole["steps"][1]["mood"] = json!("confused");
+    whole["steps"][0]["lookedFor"] = json!("Basket");
+    whole["steps"][0]["matched"] = Value::Null;
+    whole["steps"][1]["title"] = json!("Pay | Shop");
+    whole["steps"][1]["lookedFor"] = json!("Pay");
+    whole["steps"][1]["matched"] = json!("Pay later");
+    whole["steps"][1]["heard"] = json!({ "lines": ["heading 1, Pay", "button, unlabelled"] });
+    whole["comments"] = json!([{ "n": 1, "by": "Sam", "guest": true, "text": "Why is Pay grey?", "step": 2, "replies": [{ "by": "Ada", "guest": false, "text": "Fixed today" }] }]);
+    whole["more"]["comments"] = json!(4);
+    whole["notesMore"] = json!(3);
+    whole["notes"] = json!([{ "kind": "comment", "by": "Ada", "guest": false, "text": "Check the cart", "step": null, "resolved": true }, { "kind": "sticky", "by": "Lin", "guest": false, "text": "No receipt here", "step": 2, "reached": true }]);
     whole["debrief"]["judged"] = json!("Researcher’s read: Bought it, with a surprise at Pay.");
     whole["moments"] = json!({ "items": [{ "step": 2, "title": "The total changed at Pay" }], "wouldMove": "Show shipping in the cart.", "worked": ["Quick checkout"] });
     whole["outcome"]["questions"] = json!([{ "text": "Can I see the full price before paying?", "answered": false }]);
@@ -661,7 +681,7 @@ fn steps_print_what_json_has_and_a_score_without_a_total_keeps_its_parts() {
         String::from_utf8_lossy(&out.stdout).to_string()
     };
     let steps = run(&["--steps"]);
-    for shown in ["Thought: Why did it go up?", "Mood: confused", "Researcher’s read: Bought it", "One change Mira asked for: Show shipping in the cart.", "step 2  The total changed at Pay", "✗ Can I see the full price before paying?", "success (achievable 50)"] {
+    for shown in ["Thought: Why did it go up?", "Mood: confused", "Researcher’s read: Bought it", "One change Mira asked for: Show shipping in the cart.", "step 2  The total changed at Pay", "✗ Can I see the full price before paying?", "success (achievable 50)", "Looked for: “Basket”, found nothing", "Page title: Pay | Shop", "Looked for: “Pay”, found “Pay later”", "Screen reader: heading 1, Pay · button, unlabelled", "Sam (guest) at step 2: “Why is Pay grey?”", "Ada: “Fixed today”", "Ada, resolved: “Check the cart”", "Lin on the page reached by step 2: “No receipt here”", "and 7 more"] {
         assert!(steps.contains(shown), "{shown}: {steps}");
     }
     assert_eq!(steps.matches("Quick checkout").count(), 1, "{steps}");
@@ -1317,6 +1337,14 @@ fn a_list_reads_on_past_a_short_page_and_a_pr_waits_for_its_preview() {
     let pr_rows = json!({ "journeys": [{ "id": "j1", "persona": "Talia", "task": "Try /leave", "state": "done", "head": "1d33504abc", "findings": null }] });
     answer(&fake, "GET", "/cli/v1/journeys?repo=acme%2Fstorefront&pr=12", 200, pr_rows.clone());
     assert_eq!(stdout_json(&run(&["journeys", "list", "--repo", "acme/storefront", "--pr", "12", "--json"])), pr_rows);
+    // As text: the commit each walked and where to open it, since status reads only your own; and someone who can't
+    // read the repository told so, not told they can't start journeys.
+    let text = String::from_utf8_lossy(&run(&["journeys", "list", "--repo", "acme/storefront", "--pr", "12"]).stdout).to_string();
+    assert!(text.contains("commit 1d33504") && text.contains("Open one at its link"), "{text}");
+    answer(&fake, "GET", "/cli/v1/journeys?repo=acme%2Fstorefront&pr=13", 403, json!({ "error": "no-access" }));
+    let out = run(&["journeys", "list", "--repo", "acme/storefront", "--pr", "13"]);
+    let said = String::from_utf8_lossy(&out.stderr).to_string() + &String::from_utf8_lossy(&out.stdout);
+    assert!(said.contains("journeys on acme/storefront#13") && !said.contains("start journeys"), "{said}");
     answer(&fake, "GET", "/cli/v1/journeys/i181003016-1072c26b", 200, status("done", json!({ "finished": true, "steps": 1, "ms": 1000, "replayUrl": null, "doneWhen": [], "issues": [] })));
     let out = run(&["journeys", "status", "i181003016-1072c26b", "--json"]);
     assert_eq!((out.status.code(), &stdout_json(&out)["id"]), (Some(0), &json!("j1")));
@@ -1365,6 +1393,36 @@ fn why_a_journey_stopped_partway_is_said_but_never_counted_as_an_issue() {
         let said = String::from_utf8_lossy(&out.stdout).to_string();
         assert!(said.contains(count) && said.contains("step 3 on /signup") && said.contains("It wanted an account."), "{said}");
         assert!(!said.contains("3 issues") && !said.contains("1 issue\n"), "{said}");
+    }
+}
+
+#[test]
+fn a_journey_nobody_reviewed_says_nothing_of_issues_and_a_counted_zero_still_does() {
+    // Catches: a journey that stopped before anyone looked for issues (`issueCount: null`) reading "No issues.", like a
+    // clean result, in its status and beside another device's; a real 0 losing that line; --json turning null into 0.
+    let (fake, env) = signed_in("journeys-no-count");
+    let nothing = json!({ "finished": false, "steps": 0, "ms": 0, "replayUrl": null, "doneWhen": [], "issues": [] });
+    for (state, outcome, count, says) in [
+        ("cancelled", Value::Null, Value::Null, false),
+        ("failed", Value::Null, Value::Null, false),
+        ("done", nothing, json!(0), true),
+    ] {
+        let mut end = status(state, outcome);
+        (end["steps"], end["issueCount"]) = (json!([]), count.clone());
+        answer(&fake, "GET", ONE, 200, end);
+        let run = |args: &[&str]| impeccable(&env, args).output().unwrap();
+        let said = String::from_utf8_lossy(&run(&["journeys", "status", "j1"]).stdout).to_string();
+        assert_eq!((said.contains("Journey id: j1"), said.contains("No issues.")), (true, says), "{state}: {said}");
+        let read = stdout_json(&run(&["journeys", "status", "j1", "--json"]));
+        assert_eq!((read.get("issueCount"), &read["issues"]), (Some(&count), &json!([])), "{state}: {read}");
+        let row = json!({ "journeys": [{ "id": "j1", "persona": "Mira", "task": "Buy the blue mug", "state": state, "issueCount": count }] });
+        answer(&fake, "GET", START, 200, row.clone());
+        assert!(!String::from_utf8_lossy(&run(&["journeys", "list"]).stdout).contains("issue"), "{state}");
+        assert_eq!(stdout_json(&run(&["journeys", "list", "--json"])), row);
+        started(&fake);
+        let two = run(&["journeys", "add a todo", "--url", "http://localhost:5173", "--repo", "acme/storefront", "--device", "phone,tablet"]);
+        let two = String::from_utf8_lossy(&two.stdout).to_string();
+        assert_eq!((two.contains("\n  phone "), two.contains(", no issues")), (true, says), "{state}: {two}");
     }
 }
 
@@ -1423,6 +1481,31 @@ fn a_steps_picture_is_saved_with_the_login_and_a_missing_one_is_named() {
         assert!(line.contains(said) && (code == "no-still" || !line.contains("no picture")), "{line}");
     }
 
+    // Catches the step's own picture saved as the one after it: a service that doesn't know `after` sends it, and says no
+    // `afterStill`, so none is asked for. One that keeps them back says why.
+    let after = |step: &str| {
+        let out = impeccable(&env, &["journeys", "still", "j1", step, "after", "--json"]).output().unwrap();
+        (out.status.code(), stdout_json(&out), String::from_utf8_lossy(&out.stderr).to_string())
+    };
+    let whole = |more: Value| {
+        let mut answer = json!({ "id": "j1", "state": "done", "steps": [{ "n": 1, "did": "Opened /" }, { "n": 2, "did": "Clicked Buy", "afterStill": format!("{}/app/acme/outings/j1/stills/2?after=1", fake.url) }] });
+        answer.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        answer
+    };
+    answer(&fake, "GET", "/cli/v1/journeys/j1?detail=1", 200, whole(json!({})));
+    fake.route("GET", "/cli/v1/journeys/j1/stills/2?after=1", 200, vec![("content-type", "image/png".into())], b"PNG-after".to_vec());
+    let (code, v, _) = after("2");
+    let file = v["file"].as_str().unwrap();
+    assert_eq!((code, &v["after"], file.ends_with("impeccable-journey-j1-step-2-after.png")), (Some(0), &json!(true), true));
+    assert_eq!(std::fs::read(file).unwrap(), b"PNG-after");
+    let _ = std::fs::remove_file(file);
+    let none = json!({ "error": "no-still", "id": "j1" });
+    let (code, v, line) = after("1");
+    assert_eq!((code, &v, line.contains("no picture after step 1")), (Some(2), &none, true), "{line}");
+    answer(&fake, "GET", "/cli/v1/journeys/j1?detail=1", 200, whole(json!({ "steps": [{ "n": 1, "did": "Opened /" }], "aftersNote": "Only the video shows them." })));
+    let (code, v, line) = after("1");
+    assert_eq!((code, &v, line.contains("Only the video shows them.")), (Some(2), &none, true), "{line}");
+
     let out = impeccable(&env, &["journeys", "still", "j1"]).output().unwrap();
     assert_eq!(out.status.code(), Some(2));
     assert_eq!(fake.hits("/cli/v1/journeys/j1/stills/9"), 1);
@@ -1473,6 +1556,31 @@ fn personas_of_your_own_are_made_and_removed_outside_any_repository() {
     let out = impeccable(&env, &["journeys", "create", "--url", "http://localhost:5173/"]).output().unwrap();
     assert!(String::from_utf8_lossy(&out.stdout).contains("journeys personas create"), "{}", String::from_utf8_lossy(&out.stdout));
     assert_eq!((fake.hits("/cli/v1/personas"), fake.hits(START)), (before, 0));
+}
+
+#[test]
+fn a_list_covers_every_repository_as_its_help_says() {
+    // Catches: the help promising that `journeys list` in a checkout lists only that repository, or the list narrowing
+    // itself to the checkout without a filter that asks about one. MCP's `journey.list` covers every repository too.
+    let (fake, env) = signed_in("journeys-list-everywhere");
+    let checkout = std::path::PathBuf::from(&env["HOME"]).join("storefront");
+    std::fs::create_dir_all(&checkout).unwrap();
+    for args in [&["init", "-q"][..], &["remote", "add", "origin", "https://github.com/acme/storefront.git"]] {
+        assert!(Command::new("git").args(args).current_dir(&checkout).status().unwrap().success());
+    }
+    let row = |id: &str, repo: Value| json!({ "journeys": [{ "id": id, "persona": "Mira", "task": "Buy the blue mug", "state": "done", "repo": repo }] });
+    answer(&fake, "GET", START, 200, row("j-elsewhere", json!("acme/docs")));
+    answer(&fake, "GET", "/cli/v1/journeys?repo=acme%2Fstorefront&app=web", 200, row("j-here", json!("acme/storefront")));
+    let run = |args: &[&str]| {
+        let out = impeccable(&env, args).current_dir(&checkout).output().unwrap();
+        assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).to_string()
+    };
+    assert!(run(&["journeys", "list"]).contains("j-elsewhere"));
+    assert!(run(&["journeys", "list", "--app", "web"]).contains("j-here"));
+    let help = run(&["journeys", "--help"]).split_whitespace().collect::<Vec<_>>().join(" ");
+    let repo_option = help.split("--repo <owner/name> the repository").nth(1).and_then(|h| h.split("--app <key> the app").next()).unwrap();
+    assert!(repo_option.contains("journeys list covers every repository"), "{repo_option}");
 }
 
 #[test]
