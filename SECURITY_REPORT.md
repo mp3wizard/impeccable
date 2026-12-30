@@ -1,34 +1,39 @@
-# Security Report — 2026-12-28
-Scope: impeccable with upstream/main (4216d6b1d) merged and staged, not committed (144 commits not in HEAD). Only 6e7765487..4216d6b1d is new since the 2026-12-27 report: `loop listen` now takes one lock per sign-in and backs off on 429 (crates/cli/src/loop_listen.rs, docs/CLI-CONTRACT.md).
+# Security Report — 2026-12-29
+Scope: upstream 98b3a9d30 (23 commits, 4.13.22) merged. New non-generated source: crates/account/src/uploads.rs, crates/context/src/{staleness_deep,design_lookup}.rs, crates/cli/src/{critique_frames,loop_listen}.rs, skill/scripts/impeccable.cmd.
 
 ## Tools Run
 | Tool | Status | Finding count |
 |---|---|---|
-| Gitleaks (67a0945a9..upstream/main) | OK | 0 |
-| TruffleHog (git, since 67a0945a9) | OK | 2 unverified, 0 verified: dummy `user:password@localhost` URLs in crates/cli/tests/journeys.rs |
-| TruffleHog (filesystem, range diff) | OK | 0 |
-| Trivy fs (vuln, secret, misconfig) | OK | 0 |
-| OSV-Scanner (Cargo.lock 223, bun.lock 240 packages) | OK | 0 |
-| Semgrep (owasp, typescript, secrets; the 2 new files) | OK | 0; these rulesets give little Rust coverage |
-| Bandit (all 2 tracked .py files) | OK | 4 Low, 0 Medium or High |
-| config-audit | OK | 27 CRITICAL, 9 HIGH, 72 MEDIUM, 20 LOW (same totals as 2026-12-27), mostly other plugins and skills under ~/.claude, not re-triaged; this project's hit is the launcher (LAUNCH-001) |
-| mcp-exfil-scan | OK | 0/100 clean |
-| skill-audit (built SKILL.md) | OK | 0/100 |
-| skillspector (--no-llm) | Partial | score 100 CRITICAL, heuristic, several analyzers degraded, not re-triaged |
-| cargo test loop_listen | OK | 30 passed, 0 failed |
-| Jev check of new diff | Review flagged | "introduces High or Critical": unsupported, confidence 0.62 |
-| Codex review of new diff (read-only) | OK | 0 High/Critical; 2 Medium, 3 Low as rated by Codex |
-| Method | note | `full-audit` replaced by inline tool runs because the task bans subagents |
-| CodeQL / mcps-audit / mcp-scan / extension tests | Not run | opt-in, not installed, writes into target, or extension code unchanged |
+| Gitleaks (full history) | OK | 9, all in test files and extension/manifest.json (test keys, extension key) |
+| Gitleaks (49cc1e8e6..HEAD) | OK | 0 |
+| TruffleHog (git, since 49cc1e8e6) | OK | 0 verified, 13 unverified (URI detector in tests and URL handling code, 1 Enigma) |
+| Trivy fs | OK | 0 |
+| OSV-Scanner (Cargo.lock, bun.lock) | OK | 2 Medium before fix, 0 after |
+| Semgrep (owasp, typescript, secrets) | OK | 0 |
+| Bandit | OK | 12 Low (subprocess import and calls), 0 Medium or High |
+| config-audit | OK | 24 CRITICAL, 9 HIGH, 69 MEDIUM, mostly other plugins and skills under ~/.claude, not re-triaged |
+| mcp-exfil-scan | OK | 0/100 |
+| skill-audit | OK | run over all SKILL.md copies, output not re-triaged |
+| skillspector (--no-llm) | Partial | 54 issues, score 100, heuristic, many analyzers degraded, not re-triaged |
+| cargo test -p impeccable-context | OK | 418 passed, 0 failed |
+| Jev check of new diff | Review flagged | "introduces High or Critical": unsupported, confidence 0.16, input truncated |
+| Codex review of new diff (read-only) | OK | 0 High/Critical, 1 Medium, 2 Low |
+| CodeQL / mcps-audit / mcp-scan | Not run | opt-in or writes into target |
 
 ## Findings
-No CVEs, no live secrets. New since 2026-12-27 (upstream design, not patched):
+- RUSTSEC-2026-0729 (CVE-2026-66753) Medium, tiny_http 0.12.0: CR/LF accepted in header values. Fixed in the fork's Cargo.lock only.
+- RUSTSEC-2026-0730 (CVE-2026-66752) Medium, tiny_http 0.12.0: Transfer-Encoding value ignored, request smuggling. Fixed in the fork's Cargo.lock only.
+- SHARE-002 Medium (Codex, not reproduced): crates/account/src/uploads.rs:1330, a delayed GET with an equal timestamp and a numeric rev can re-enable screenshot sharing after an opt-out made in the same millisecond.
+- DOC-001 Low (Codex, not reproduced): crates/context/src/staleness_deep.rs:93, unbounded recursion on Sass/Less maps in `doctor`.
+- DOC-002 Low (Codex, not reproduced): crates/context/src/staleness_deep.rs:64, unbounded nesting of `color-mix()` from DESIGN.md.
+
+Carried from 2026-12-28 (this delta changes only a test in loop_listen.rs):
 - LOCK-001 Low (Codex: Medium): listen.pid is written with std::fs::write, which follows symlinks. Needs write access to the user's own account folder.
 - LOCK-002 Low, functional (Codex: Medium): `--wait-one` takes the same lock, so a second waiter for another item exits 1 (confirmed by code reading; only `--once` is exempt).
 - LOCK-003 Info (Codex: Low): reading listen.pid has no size or type limit.
 - LOCK-004 Info (Codex: Low): HTTP-date `Retry-After` is ignored (30 s used); backoff resets after a 15 s connection.
 
-Open findings from 2026-12-27 and earlier (this delta does not touch those files):
+Open findings from 2026-12-27 and earlier (not rechecked; in critique_frames.rs this delta only raises the frame cap from 300,000 to 1,000,000 bytes, so SHOT-001 still applies with larger uploads):
 - REDACT-002 Medium (Codex: High): upstream removed matching of encoded or disguised copies of remembered secrets (extension/walks/redact.js, compileSecretMatcher; the comment states it). Reproduced: Base64, zero-width-split and percent-encoded copies of the secret `My Pass&1` all pass unredacted, including in a URL query string; a percent-encoded URL path is still caught by redactText. redactWalkUrl (driver.js, used by worker.js) does not strip query strings, so a GET-submitted password can reach the agent (by code reading). Codex says screenshots are affected too (driver.js:1860; not reproduced). Flagged by the Codex review and the security-guidance hook.
 - SHOT-001 Medium (Codex, not reproduced): the existing screenshot opt-in now covers full-page captures, including content loaded on scroll (crates/cli/src/critique_frames.rs, crates/account/src/critiques.rs), with no new consent.
 - TITLE-001 Medium (Codex): the whole button name includes `title` (driver.js buttonAt), and itemIn (control.js) accepts item words found there, so a stale title can satisfy a delete or pay check for a different item.
@@ -58,8 +63,9 @@ Carried from 2026-12-26: ASK-001 and ASK-002 still hold (limit unchanged; the ba
 - SEC-003..010 Info: carried from 2026-12-23.
 
 ## Fixes Applied
-- None needed this run. Fork overrides, the extension/walks/toolbar.js sender check and the unstaged test-mock fix are unchanged; `bun install --frozen-lockfile` passes.
+- tiny_http 0.12.0 -> 0.12.2 (Cargo.lock). Fork `overrides` in package.json survived the merge.
 
 ## Known Remaining Issues
-- REDACT-002, SHOT-001, TITLE-001, SYNC-001, LOCK-001..004, ASK-001..002, CODEX-001..002, SKILL-001, EXT-001..003, NEWS-001..002, JRN-001..005, CSS-001: upstream design, not patched in the fork.
+- tiny_http: the shipped engine binary (engine-v0.1.57, also v0.1.58) is built by upstream with 0.12.0. It stays affected until upstream releases a fixed engine.
+- SHARE-002, DOC-001, DOC-002, REDACT-002, SHOT-001, TITLE-001, SYNC-001, LOCK-001..004, ASK-001..002, CODEX-001..002, SKILL-001, EXT-001..003, NEWS-001..002, JRN-001..005, CSS-001: upstream design, not patched in the fork.
 - SEC-003..011: informational.

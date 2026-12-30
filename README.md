@@ -259,7 +259,7 @@ Thanks to [Namespace](https://namespace.so) for sponsoring Impeccable's CI with 
 
 ## Security
 
-Last audit: 2026-12-28. Tools run (10): gitleaks, trufflehog, trivy, osv-scanner, semgrep, bandit, config-audit, skill-audit, mcp-exfil-scan, skillspector (partial), plus Codex and Jev review of the new commits. Findings: no CVEs, no live secrets; no High or Critical in the commits added since the 2026-12-27 audit; REDACT-002 (encoded secrets no longer redacted), from earlier in this unpushed merge, is rated Medium here and High by Codex and is still open; open upstream-design items include 6 Medium (encoded-secret redaction, screenshot consent scope, button-title matching, extension walk guard, sandbox-escape instruction in the skill) and several Low. Fixes: none needed this run. See SECURITY_REPORT.md.
+Last audit: 2026-12-29. Tools run (10): gitleaks, trufflehog, trivy, osv-scanner, semgrep, bandit, config-audit, skill-audit, mcp-exfil-scan, skillspector (partial), plus Codex and Jev review of the new commits. Findings: 2 Medium `tiny_http` advisories (fixed), no live secrets, no High or Critical in the new commits; new open items are 1 Medium (screenshot-sharing opt-out race) and 2 Low. REDACT-002 (encoded secrets no longer redacted), rated Medium here and High by Codex, is still open, as are other upstream-design items. Fixes: `tiny_http` 0.12.0 to 0.12.2 in this fork's Cargo.lock only; the shipped engine binary still has 0.12.0 until upstream releases a new one. See SECURITY_REPORT.md.
 
 ## License
 
