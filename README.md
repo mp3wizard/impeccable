@@ -259,7 +259,7 @@ Thanks to [Namespace](https://namespace.so) for sponsoring Impeccable's CI with 
 
 ## Security
 
-Last audit: 2026-12-29. Tools run (10): gitleaks, trufflehog, trivy, osv-scanner, semgrep, bandit, config-audit, skill-audit, mcp-exfil-scan, skillspector (partial), plus Codex and Jev review of the new commits. Findings: 2 Medium `tiny_http` advisories (fixed), no live secrets, no High or Critical in the new commits; new open items are 1 Medium (screenshot-sharing opt-out race) and 2 Low. REDACT-002 (encoded secrets no longer redacted), rated Medium here and High by Codex, is still open, as are other upstream-design items. Fixes: `tiny_http` 0.12.0 to 0.12.2 in this fork's Cargo.lock only; the shipped engine binary still has 0.12.0 until upstream releases a new one. See SECURITY_REPORT.md.
+Last audit: 2027-01-02. Tools run (10): gitleaks, trufflehog, trivy, osv-scanner, semgrep, bandit, config-audit, skill-audit, mcp-exfil-scan, skillspector, plus Jev and a Codex review of the new commits. Findings: `ws` (4 High) and `minimatch` / `nonrecursive-glob-match` (Medium) advisories, fixed through `package.json` overrides; no new secrets; 5 new Low items (artifact pass exception, Codex sandbox messages). Open from 2027-01-01: 5 Medium and 1 Low in full-window frame handling (the walk can act in a frame from an origin you did not allow), three rated High by the Codex review. Earlier open items, including REDACT-002, remain. See SECURITY_REPORT.md.
 
 ## License
 

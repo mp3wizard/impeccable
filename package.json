@@ -1,6 +1,6 @@
 {
   "name": "impeccable",
-  "version": "4.13.22",
+  "version": "4.13.24",
   "author": "Paul Bakaus",
   "description": "The bar for what you ship when you build with AI agents: skills, CLI and detector for your coding agent",
   "keywords": [
@@ -96,16 +96,18 @@
     "fast-uri": "^4.2.3",
     "hono": "^4.13.26",
     "ip-address": "^10.7.6",
-    "minimatch": "^11.0.8",
+    "minimatch": "^11.0.25",
     "proxy-addr": "^2.0.8",
-    "qs": "^6.17.1"
+    "qs": "^6.17.1",
+    "@isaacs/nonrecursive-glob-match": "^1.1.11",
+    "ws": "^8.23.4"
   },
   "optionalDependencies": {
-    "@impeccable/cli-darwin-arm64": "0.1.57",
-    "@impeccable/cli-darwin-x64": "0.1.57",
-    "@impeccable/cli-linux-x64": "0.1.57",
-    "@impeccable/cli-linux-arm64": "0.1.57",
-    "@impeccable/cli-windows-x64": "0.1.57"
+    "@impeccable/cli-darwin-arm64": "0.1.59",
+    "@impeccable/cli-darwin-x64": "0.1.59",
+    "@impeccable/cli-linux-x64": "0.1.59",
+    "@impeccable/cli-linux-arm64": "0.1.59",
+    "@impeccable/cli-windows-x64": "0.1.59"
   },
   "devDependencies": {
     "@ai-sdk/anthropic": "^4.0.7",

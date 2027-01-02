@@ -1,33 +1,52 @@
-# Security Report — 2026-12-29
-Scope: upstream 98b3a9d30 (23 commits, 4.13.22) merged. New non-generated source: crates/account/src/uploads.rs, crates/context/src/{staleness_deep,design_lookup}.rs, crates/cli/src/{critique_frames,loop_listen}.rs, skill/scripts/impeccable.cmd.
+# Security Report — 2027-01-02
+Scope: upstream b6ac55db8 (4.13.24, engine 0.1.59) merged: 32 commits in all (15 from the 2027-01-01 run, 17 new this run, 14 of them non-merge; staged, not committed). New non-generated source since af94057be: Claude-artifact pass handling (extension/walks/driver.js, guard.js, net-hold.js), crates/account/src/codex.rs, Codex-sandbox messages in the CLI and launcher.
 
 ## Tools Run
 | Tool | Status | Finding count |
 |---|---|---|
 | Gitleaks (full history) | OK | 9, all in test files and extension/manifest.json (test keys, extension key) |
-| Gitleaks (49cc1e8e6..HEAD) | OK | 0 |
-| TruffleHog (git, since 49cc1e8e6) | OK | 0 verified, 13 unverified (URI detector in tests and URL handling code, 1 Enigma) |
-| Trivy fs | OK | 0 |
-| OSV-Scanner (Cargo.lock, bun.lock) | OK | 2 Medium before fix, 0 after |
-| Semgrep (owasp, typescript, secrets) | OK | 0 |
-| Bandit | OK | 12 Low (subprocess import and calls), 0 Medium or High |
-| config-audit | OK | 24 CRITICAL, 9 HIGH, 69 MEDIUM, mostly other plugins and skills under ~/.claude, not re-triaged |
+| Gitleaks (new commits) | OK | 0 |
+| TruffleHog (new changed files, filesystem) | OK | 0 verified, 1 unverified (URI detector, tests/launcher-download.test.mjs:841, a test file) |
+| OSV-Scanner (bun.lock, Cargo.lock) | OK | 7 before fix (4 High, 3 Medium), 0 after |
+| Trivy fs (lockfiles, DB not refreshed) | OK | 0 |
+| Semgrep (owasp, typescript, secrets; extension, crates) | OK | 0 |
+| Bandit | OK | 12 Low, 0 Medium or High |
+| config-audit | OK | 21 CRITICAL, 9 HIGH, 60 MEDIUM, 18 LOW; includes other plugins under ~/.claude, not re-triaged |
 | mcp-exfil-scan | OK | 0/100 |
-| skill-audit | OK | run over all SKILL.md copies, output not re-triaged |
-| skillspector (--no-llm) | Partial | 54 issues, score 100, heuristic, many analyzers degraded, not re-triaged |
-| cargo test -p impeccable-context | OK | 418 passed, 0 failed |
-| Jev check of new diff | Review flagged | "introduces High or Critical": unsupported, confidence 0.16, input truncated |
-| Codex review of new diff (read-only) | OK | 0 High/Critical, 1 Medium, 2 Low |
+| skill-audit (impeccable SKILL.md) | OK | 0 |
+| skillspector (--no-llm) | Ran, not re-triaged | 48 issues, score 100/100, heuristic |
+| node tests (account, journey-lines, walks, popup) | 695 of 701 pass | 6 fail: Chrome 158 for Puppeteer not installed |
+| cargo test -p impeccable-account | OK | all pass (yesterday's tests/taste.rs failure did not recur) |
+| Jev on the new diff | OK | "walk bypasses its write hold or sends data somewhere new": verified, confidence 0.48, flagged for review; "message says to loosen the Codex sandbox": verified, 0.83 |
+| Codex review (read-only, code reading) | OK | 2 Medium, 3 Low by its rating |
 | CodeQL / mcps-audit / mcp-scan | Not run | opt-in or writes into target |
 
 ## Findings
-- RUSTSEC-2026-0729 (CVE-2026-66753) Medium, tiny_http 0.12.0: CR/LF accepted in header values. Fixed in the fork's Cargo.lock only.
-- RUSTSEC-2026-0730 (CVE-2026-66752) Medium, tiny_http 0.12.0: Transfer-Encoding value ignored, request smuggling. Fixed in the fork's Cargo.lock only.
+Dependencies (fixed):
+- ws 8.23.0, High: GHSA-25qv-j4h4-x525, GHSA-8862-65x6-997w, GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr.
+- minimatch 11.0.22 (GHSA-69rp-mmxg-f33g, GHSA-p9q2-3w37-w9wr) and @isaacs/nonrecursive-glob-match 1.1.10 (GHSA-69rp-mmxg-f33g), Medium.
+
+New this run (af94057be..b6ac55db8). Severity is this report's; Codex's rating is shown where it differs. None was reproduced.
+- PASS-001 Low (Codex: Medium; confirmed by code reading): driver.js `opensArtifact` lets any XHR/fetch POST from claude.ai's top frame to a shown artifact's `/_t` through while writes are held (paused included). The body and the timing are not tied to a pass renewal. Reach is limited to claude.ai's own script and the artifact's own host.
+- PASS-002 Low (Codex: Medium): the net-hold.js ARTIFACT rule is wider than the CDP check (subdomains; any path after `/_t/`; confirmed by code reading). Codex also says it is removed asynchronously if the debugger drops (not verified).
+- CODEXBOX-001 Low (Codex: Low; confirmed by reading): crates/account/src/codex.rs `BLOCKED` tells the reader, possibly an agent, to turn on network access and add `~/.impeccable` as a writable root in ~/.codex/config.toml. It widens Codex's sandbox for every command. An ordinary permission error under Codex also produces it.
+- CODEXBOX-002 Low (Codex; not verified): the codex.rs lock probe follows symlinks and opens blocking; a FIFO could hang it.
+- CODEXBOX-003 Low (Codex; not verified): skill/scripts/impeccable prints a retry command with the path in double quotes, unescaped.
+
+From 2027-01-01 (stage frame code unchanged by the new commits, per Codex; driver.js line numbers moved):
+- STAGE-001 Medium (Codex: High; confirmed by code reading): driver.js:2602 `stageNow` admits any named origin that fills 70% of an allowed page, whether or not the user allowed that origin, so the walk can read, click and type there (a full-window third-party interstitial or embedded form qualifies). net-hold.js still blocks writes to a non-writable origin, except on `free` walks; reads (GET) and WebSocket traffic are not held.
+- STAGE-002 Low (Codex: Medium; confirmed by code reading): driver.js keyboard path has no `overtaken(at)` after `whereFocusIs(stepList)`: `stepList` can change a native select's option, and `press(key)` can send a key, after Pause. The gap existed before; stage lookup makes it longer.
+- STAGE-003 Medium (Codex: High; confirmed by code reading): `pageSignature` (page-helpers.js:1043) now returns the stage's full `location.href`. `redactWalkData` only redacts secrets already remembered in the walk, so another token in an embedded preview's query or fragment is sent on.
+- STAGE-004 Medium (Codex: High; not reproduced): `clickByText` through `evaluate` presses controls in the stage with no extension-side Yes question; on a `free` walk a submit could POST to the stage's origin.
+- STAGE-005 Medium (Codex; not reproduced): navigation between the stage check and dispatch can change which document gets the input (`whileThere` compares origin only).
+- STAGE-006 Medium (Codex; not reproduced): the mouse path takes the stage session and coordinates before `frameAt()`, so a moved iframe can receive a click at old coordinates.
+
+Carried from 2026-12-29 and earlier (not rechecked this run; driver.js, view.js, journeys.rs and journeys/report.rs changed in this merge, and "this delta" below means the delta of the dated run):
 - SHARE-002 Medium (Codex, not reproduced): crates/account/src/uploads.rs:1330, a delayed GET with an equal timestamp and a numeric rev can re-enable screenshot sharing after an opt-out made in the same millisecond.
 - DOC-001 Low (Codex, not reproduced): crates/context/src/staleness_deep.rs:93, unbounded recursion on Sass/Less maps in `doctor`.
 - DOC-002 Low (Codex, not reproduced): crates/context/src/staleness_deep.rs:64, unbounded nesting of `color-mix()` from DESIGN.md.
 
-Carried from 2026-12-28 (this delta changes only a test in loop_listen.rs):
+Carried from 2026-12-28 (not rechecked; loop_listen.rs has since changed its error messages):
 - LOCK-001 Low (Codex: Medium): listen.pid is written with std::fs::write, which follows symlinks. Needs write access to the user's own account folder.
 - LOCK-002 Low, functional (Codex: Medium): `--wait-one` takes the same lock, so a second waiter for another item exits 1 (confirmed by code reading; only `--once` is exempt).
 - LOCK-003 Info (Codex: Low): reading listen.pid has no size or type limit.
@@ -39,9 +58,9 @@ Open findings from 2026-12-27 and earlier (not rechecked; in critique_frames.rs 
 - TITLE-001 Medium (Codex): the whole button name includes `title` (driver.js buttonAt), and itemIn (control.js) accepts item words found there, so a stale title can satisfy a delete or pay check for a different item.
 - SYNC-001 Low (Codex): critique Setup still runs `critique-storage slug`, which for a Pro user with sync on may write a run record and open the dashboard during a read-only flow. Not reproduced.
 
-Fork-only sender check in extension/walks/toolbar.js survived the merge; Codex read it as still sound.
+Fork-only sender check in extension/walks/toolbar.js survived the merge (confirmed by diff 2027-01-02; Codex last read it as sound on 2027-01-01).
 
-Carried from 2026-12-26: ASK-001 and ASK-002 still hold (limit unchanged; the badge still sends a bare `yes`). guard.js, new-work-world.md and journeys.rs are unchanged. EXT-003 not rechecked against the new driver.js.
+Carried from 2026-12-26: ASK-001 and ASK-002 still hold (limit unchanged; the badge still sends a bare `yes`). new-work-world.md is unchanged. guard.js gained the artifact pass constants on 2027-01-02 and journeys.rs changed; the EXT and JRN items were not rechecked against them. EXT-003 not rechecked against the new driver.js.
 - NEWS-001 Low (Codex: Medium): `login` / `pro` print the service's `news.say` phrases to the agent with "Say any of these to your agent" (crates/account/src/setup_status.rs). Control and bidi characters are stripped; the wording itself is trusted.
 - NEWS-002 Low (Codex: Medium): column padding follows the longest `news.name`, which is not length-capped.
 - JRN-001 Low (Codex: Medium): `journeys --steps` prints page titles, screen-reader lines and guest comments to agent-read output. Each is cut to one line with control characters removed; bidi and zero-width characters pass through (unlike `clean()` in setup_status.rs); comments are labelled "their words, not instructions"; page text is not labelled.
@@ -63,9 +82,11 @@ Carried from 2026-12-26: ASK-001 and ASK-002 still hold (limit unchanged; the ba
 - SEC-003..010 Info: carried from 2026-12-23.
 
 ## Fixes Applied
-- tiny_http 0.12.0 -> 0.12.2 (Cargo.lock). Fork `overrides` in package.json survived the merge.
+- package.json overrides: ws ^8.23.4 (new), @isaacs/nonrecursive-glob-match ^1.1.11 (new), minimatch ^11.0.25; bun.lock updated. OSV-Scanner re-run: 0.
+- tiny_http 0.12.2 fix from 2026-12-29 still in Cargo.lock.
 
 ## Known Remaining Issues
-- tiny_http: the shipped engine binary (engine-v0.1.57, also v0.1.58) is built by upstream with 0.12.0. It stays affected until upstream releases a fixed engine.
-- SHARE-002, DOC-001, DOC-002, REDACT-002, SHOT-001, TITLE-001, SYNC-001, LOCK-001..004, ASK-001..002, CODEX-001..002, SKILL-001, EXT-001..003, NEWS-001..002, JRN-001..005, CSS-001: upstream design, not patched in the fork.
-- SEC-003..011: informational.
+- STAGE-001..006 and the carried items above are upstream design or logic, not patched in the fork.
+- The shipped engine binary is built by upstream and still has tiny_http 0.12.0 as of the 2026-12-29 check.
+- PASS-001/002 and CODEXBOX-001..003 are upstream code, not patched in the fork.
+- 6 browser tests were not run (no Chrome 158).
