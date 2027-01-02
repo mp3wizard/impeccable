@@ -90,3 +90,12 @@ Carried from 2026-12-26: ASK-001 and ASK-002 still hold (limit unchanged; the ba
 - The shipped engine binary is built by upstream and still has tiny_http 0.12.0 as of the 2026-12-29 check.
 - PASS-001/002 and CODEXBOX-001..003 are upstream code, not patched in the fork.
 - 6 browser tests were not run (no Chrome 158).
+
+## Other run, same day (fork commit 4648ff832)
+A second run of this routine scanned the same upstream code, without Codex or Jev. Results that differ from the ones above:
+- Gitleaks full history over 6872 commits: 9 hits, all test fixtures or the manifest public key.
+- TruffleHog git mode, full history: 0 verified, 12 unverified (test fixtures and one vendored bundle).
+- Bandit: 4 Low (its file set differs).
+- Semgrep owasp-top-ten and secrets: 0; files over 300KB were skipped (26 and 56).
+- config-audit: 24 CRITICAL, 13 HIGH, 46 MEDIUM, 10 LOW; no CRITICAL or HIGH in this repo. 8 MEDIUM in this repo: the empty hook matcher in .claude/settings.json (by design) and pattern hits on CLAUDE.md (read as false positives).
+- skill-audit over 50 distinct SKILL.md copies: highest 35/100 (one "silent action" pattern match on the main skill).
