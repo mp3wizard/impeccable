@@ -89,6 +89,7 @@
   },
   "overrides": {
     "@hono/node-server": "^2.1.6",
+    "@isaacs/nonrecursive-glob-match": "^1.1.11",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "body-parser": "^2.4.0",
     "brace-expansion": "^5.0.12",
@@ -96,9 +97,10 @@
     "fast-uri": "^4.2.3",
     "hono": "^4.13.26",
     "ip-address": "^10.7.6",
-    "minimatch": "^11.0.8",
+    "minimatch": "^11.0.25",
     "proxy-addr": "^2.0.8",
-    "qs": "^6.17.1"
+    "qs": "^6.17.1",
+    "ws": "^8.23.4"
   },
   "optionalDependencies": {
     "@impeccable/cli-darwin-arm64": "0.1.59",

@@ -259,7 +259,7 @@ Thanks to [Namespace](https://namespace.so) for sponsoring Impeccable's CI with 
 
 ## Security
 
-Last audit: 2026-12-29. Tools run (10): gitleaks, trufflehog, trivy, osv-scanner, semgrep, bandit, config-audit, skill-audit, mcp-exfil-scan, skillspector (partial), plus Codex and Jev review of the new commits. Findings: 2 Medium `tiny_http` advisories (fixed), no live secrets, no High or Critical in the new commits; new open items are 1 Medium (screenshot-sharing opt-out race) and 2 Low. REDACT-002 (encoded secrets no longer redacted), rated Medium here and High by Codex, is still open, as are other upstream-design items. Fixes: `tiny_http` 0.12.0 to 0.12.2 in this fork's Cargo.lock only; the shipped engine binary still has 0.12.0 until upstream releases a new one. See SECURITY_REPORT.md.
+Last audit: 2027-01-02. Tools run (9): gitleaks, trufflehog, trivy, osv-scanner, semgrep, bandit, config-audit, mcp-exfil-scan, skill-audit. Findings: 7 npm transitive CVEs (`minimatch`, `ws`, `@isaacs/nonrecursive-glob-match`; all fixed via `package.json` overrides), no live secrets, no new High/Critical in this week's 9-commit merge (extension JS + routine engine bump, no new Rust source). Open items carried unchanged from 2026-12-29 (REDACT-002 and other upstream-design items); not rechecked this cycle for lack of Codex/Jev access. Fixes: `bun install` re-resolved `bun.lock` after the override bumps; `osv-scanner` confirms 0 issues post-fix. See SECURITY_REPORT.md.
 
 ## License
 
